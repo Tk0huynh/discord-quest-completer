@@ -81,9 +81,6 @@ jobs:
       - name: Build frontend (needed by the Tauri context)
         run: pnpm build
 
-      - name: Resolve latest compatible crates
-        run: cargo update --manifest-path src-tauri/Cargo.toml
-
       - name: Cargo tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib -- --test-threads=1
 

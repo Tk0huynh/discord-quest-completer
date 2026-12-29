@@ -398,7 +398,7 @@ pub fn create_steam_entry(
         return Err("Install folder cannot be named 'common'".to_string());
     }
     let normalized_exe = normalize_relative_executable(&params.executable_name)?;
-    let (_, exe_filename) = split_relative_executable(&normalized_exe);
+    let (exe_parent, exe_filename) = split_relative_executable(&normalized_exe);
     if is_app_bundle(&exe_filename) {
         return Err("macOS .app bundles are not supported in Steam mode".to_string());
     }
@@ -438,10 +438,18 @@ pub fn create_steam_entry(
         ));
     }
 
+    // `game_dir` is the game root (`common/<install_dir>`); when the executable
+    // lives in a sub-folder the runner is copied there, mirroring the layout
+    // the cleanup routine expects.
+    let exe_dir = if exe_parent.is_empty() {
+        game_dir.clone()
+    } else {
+        game_dir.join(&exe_parent)
+    };
     let runner_template = resolve_runner_template(app)?;
     let executable_path = match create_dummy_executable(
-        &game_dir,
-        &normalized_exe,
+        &exe_dir,
+        &exe_filename,
         Some(&game_name),
         &runner_template,
     ) {

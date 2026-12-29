@@ -102,15 +102,28 @@ pub async fn start_game_process(
     let normalized = normalize_relative_executable(&executable_name)?;
     let (_, filename) = split_relative_executable(&normalized);
 
-    let game_dir: PathBuf = match working_dir {
-        Some(dir) if !dir.trim().is_empty() => PathBuf::from(dir.trim()),
+    // For Steam entries `working_dir` is the game root (`common/<install_dir>`)
+    // and the executable may live in a sub-folder. For normal/manual entries the
+    // folder is derived from the app directory and already includes sub-folders.
+    let (working_folder, executable_path): (PathBuf, PathBuf) = match working_dir {
+        Some(dir) if !dir.trim().is_empty() => {
+            let base = PathBuf::from(dir.trim());
+            let (parent, _) = split_relative_executable(&normalized);
+            let exe_path = if parent.is_empty() {
+                base.join(&filename)
+            } else {
+                base.join(&parent).join(&filename)
+            };
+            (base, exe_path)
+        }
         _ => {
             let exe_dir = current_exe_dir()?;
-            game_folder_for(&exe_dir, app_id.trim(), &normalized)
+            let folder = game_folder_for(&exe_dir, app_id.trim(), &normalized);
+            let exe_path = folder.join(&filename);
+            (folder, exe_path)
         }
     };
 
-    let executable_path = game_dir.join(&filename);
     if !executable_path.is_file() {
         return Err(format!(
             "Executable not found: {}. Recreate the dummy game first.",
@@ -128,7 +141,7 @@ pub async fn start_game_process(
     if is_app_bundle(&filename) {
         #[cfg(target_os = "macos")]
         {
-            let bundle_path = game_dir.join(&filename);
+            let bundle_path = executable_path.clone();
             launch_macos_app_bundle(&bundle_path, &title)?;
             let pattern = format!("{}/Contents/MacOS", bundle_path.display());
             let mut map = running().lock().map_err(|_| "Process state is poisoned".to_string())?;
@@ -148,7 +161,7 @@ pub async fn start_game_process(
     }
 
     let mut cmd = Command::new(&executable_path);
-    cmd.args(["--title", title.as_str()]).current_dir(&game_dir);
+    cmd.args(["--title", title.as_str()]).current_dir(&working_folder);
 
     #[cfg(unix)]
     {

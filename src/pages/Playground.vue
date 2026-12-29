@@ -1,115 +1,114 @@
-<template>
-    <div class="p-4 space-y-4 container mx-auto">
-        <button class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded"
-            @click="discordTest">Discord Test
-
-            connected: {{ isConnected }}
-        </button>
-
-        <!-- Logs Section -->
-        <div class="mt-4 p-4 border rounded text-gray-700 dark:text-gray-300 dark:border-gray-600">
-            <div class="flex items-center justify-between mb-2">
-                <h2 class="text-lg font-semibold mb-2">Logs</h2>
-                <button class="mt-2 font-bold py-1 px-3 rounded dark:bg-gray-700 bg-gray-300 hover:bg-gray-400 text-sm"
-                    @click="clearLogs">Clear Logs</button>
-            </div>
-
-            <div class="max-h-64 overflow-y-auto p-2 rounded">
-                <!-- <div v-if="logs.length === 0" class="text-gray-400">No logs available.</div>
-                <ul v-else class="list-none">
-                    <li v-for="(log, index) in logs" :key="index" class="text-sm text-gray-400">{{ log }}</li>
-                </ul> -->
-                <div v-if="logs.length === 0" class="text-gray-400">No logs available.</div>
-                <ul v-else class="list-none">
-                    <li v-for="(log, index) in logs" :key="index" class="text-sm">
-                        <span class="text-gray-500">[{{ new Date(log.timestamp).toLocaleString() }}]</span>
-                        <span :class="{
-                            'text-blue-400': log.type === 'info',
-                            'text-red-400': log.type === 'error',
-                            'text-yellow-400': log.type === 'warning',
-                            'text-green-400': log.type === 'debug'
-                        }">
-                            [{{ log.type.toUpperCase() }}]
-                        </span>
-                        <span class="ml-1">{{ log.message }}</span>
-                    </li>
-                </ul>
-            </div>
-
-
-        </div>
-    </div>
-</template>
-
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
-import { invoke } from '@tauri-apps/api/core';
-import { emit } from '@tauri-apps/api/event';
 import { useGlobalState } from '@/composables/app-state';
+import { useDiscordRpc } from '@/composables/use-discord-rpc';
+import { useRunningProcesses } from '@/composables/use-running-processes';
+import StatusBadge from '@/components/StatusBadge.vue';
 
-const ActivityKind = {
-    Playing: 0,
-    Listening: 2,
-    Watching: 3,
-    Competing: 5
-} as const;
+const { logs, clearLogs } = useGlobalState();
+const { isConnected, isConnecting, connectRpc, disconnectRpc } = useDiscordRpc();
+const { runningList } = useRunningProcesses();
 
-const isConnected = ref(false);
+const logTypeClasses: Record<string, string> = {
+  info: 'text-blue-400',
+  error: 'text-red-400',
+  warning: 'text-yellow-400',
+  debug: 'text-green-400',
+};
 
-const { logs, addLog, clearLogs } = useGlobalState();
-
-function discordTest() {
-
-    const appIdCode = '1361728268088381706';
-
-    if (isConnected.value) {
-        console.log('Disconnecting from Discord');
-        emit('event_disconnect');
-        isConnected.value = false;
-        return;
-    }
-
-    invoke('connect_to_discord_rpc_3', {
-        activity_json: JSON.stringify({
-            app_id: appIdCode,
-            details: 'Jhabol',
-            // details: 'xmonad -> dwm -> spectrwm -> i3 -> bspwm -> qtile -> hyrpland -> xfce -> gnome -> sway',
-            state: "/jhabol",
-            activity_kind: ActivityKind.Watching,
-            timestamp: createAgoTimestamp('1h 30m')
-        }),
-        action: 'connect',
-    });
-    isConnected.value = true;
+function createAgoTimestamp(input: string): number {
+  const parts = input.split(' ');
+  let hours = 0;
+  let minutes = 0;
+  for (const part of parts) {
+    if (part.includes('h')) hours = parseInt(part, 10);
+    else if (part.includes('m')) minutes = parseInt(part, 10);
+  }
+  const date = new Date();
+  date.setHours(date.getHours() - hours);
+  date.setMinutes(date.getMinutes() - minutes);
+  return Math.floor(date.getTime() / 1000);
 }
 
-// function to create timestamp behind current time.
-// example: input is `4h 30m` means timestamp should start from 4 hours and 30 minutes behind current time.
-function createAgoTimestamp(input: string) {
-    const time = input.split(' ');
-    let hours = 0;
-    let minutes = 0;
-
-    for (let i = 0; i < time.length; i++) {
-        if (time[i].includes('h')) {
-            hours = parseInt(time[i]);
-        } else if (time[i].includes('m')) {
-            minutes = parseInt(time[i]);
-        }
-    }
-
-    const date = new Date();
-    date.setHours(date.getHours() - hours);
-    date.setMinutes(date.getMinutes() - minutes);
-
-    return Math.floor(date.getTime() / 1000);
+async function discordTest() {
+  if (isConnected.value || isConnecting.value) {
+    await disconnectRpc();
+    return;
+  }
+  await connectRpc({
+    app_id: '1361728268088381706',
+    details: 'Jhabol',
+    state: '/jhabol',
+    activity_kind: 3, // Watching
+    timestamp: createAgoTimestamp('1h 30m'),
+  });
 }
-
-
-onMounted(() => {
-
-})
-
 </script>
 
-<style scoped></style>
+<template>
+  <div class="container mx-auto max-w-4xl space-y-5 p-4">
+    <div>
+      <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Playground</h1>
+      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        Diagnostics: test the experimental Discord RPC bridge and inspect app logs. Dummy launches happen on
+        the Home tab.
+      </p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-3 rounded-lg bg-white p-4 shadow dark:bg-gray-800">
+      <button
+        type="button"
+        class="rounded-lg bg-blue-500 px-4 py-2 font-medium text-white transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-60"
+        :disabled="isConnecting"
+        @click="discordTest"
+      >
+        {{ isConnected ? 'Disconnect test RPC' : isConnecting ? 'Connecting…' : 'Test Discord RPC' }}
+      </button>
+      <StatusBadge v-if="isConnected" tone="green" dot pulse>Connected</StatusBadge>
+      <StatusBadge v-else-if="isConnecting" tone="amber" dot pulse>Connecting…</StatusBadge>
+      <StatusBadge v-else tone="gray">Disconnected</StatusBadge>
+      <span class="text-xs text-gray-500 dark:text-gray-400">
+        Sends a sample “Watching” activity using test App ID 1361728268088381706.
+      </span>
+    </div>
+
+    <div class="rounded-lg bg-white p-4 shadow dark:bg-gray-800">
+      <h2 class="mb-2 text-sm font-semibold text-gray-800 dark:text-gray-100">Running dummies</h2>
+      <p v-if="runningList.length === 0" class="text-sm text-gray-500 dark:text-gray-400">
+        No dummy processes are running.
+      </p>
+      <ul v-else class="space-y-1 text-sm text-gray-600 dark:text-gray-300">
+        <li v-for="process in runningList" :key="process.key" class="flex items-center gap-2">
+          <span class="inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-500"></span>
+          <span class="font-medium">{{ process.gameName }}</span>
+          <span class="font-mono text-xs text-gray-500 dark:text-gray-400">
+            {{ process.executableName }} ({{ process.origin }}{{ process.pid ? `, PID ${process.pid}` : '' }})
+          </span>
+        </li>
+      </ul>
+    </div>
+
+    <div class="rounded-lg border border-gray-200 bg-white p-4 shadow dark:border-gray-700 dark:bg-gray-800">
+      <div class="mb-2 flex items-center justify-between">
+        <h2 class="text-lg font-semibold text-gray-800 dark:text-gray-100">Logs</h2>
+        <button
+          type="button"
+          class="rounded bg-gray-300 px-3 py-1 text-sm font-medium text-gray-800 transition-colors hover:bg-gray-400 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600"
+          @click="clearLogs"
+        >
+          Clear logs
+        </button>
+      </div>
+
+      <div class="max-h-80 overflow-y-auto rounded bg-gray-50 p-2 font-mono text-xs dark:bg-gray-900/60">
+        <div v-if="logs.length === 0" class="p-1 text-gray-500 dark:text-gray-400">No logs available.</div>
+        <ul v-else class="space-y-0.5">
+          <li v-for="(log, index) in logs" :key="index" class="break-words">
+            <span class="text-gray-400 dark:text-gray-500">[{{ new Date(log.timestamp).toLocaleTimeString() }}]</span>
+            <span :class="logTypeClasses[log.type] ?? 'text-gray-400'">[{{ log.type.toUpperCase() }}]</span>
+            <span class="ml-1 text-gray-700 dark:text-gray-200">{{ log.message }}</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</template>

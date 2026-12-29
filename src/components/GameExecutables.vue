@@ -1,196 +1,236 @@
-<template>
-    <div class="text-gray-500 dark:text-gray-400">
-        <p v-if="isMac" class="mb-3 text-xs text-gray-500 dark:text-gray-400">
-            A small game window opens while playing. Discord on macOS usually only detects apps with a visible window.
-        </p>
-
-        <h3 v-if="filteredExecutables.length > 0">
-            Select an executable to launch:
-        </h3>
-
-        <p v-if="usingCrossPlatformFallback" class="text-xs mt-2 text-amber-600 dark:text-amber-400">
-            No macOS executable is registered for this game. Using the Windows executable name as a fallback.
-        </p>
-
-        <p v-if="filteredExecutables.length === 0" class="text-sm mt-2 text-yellow-500">
-            Either Discord has not registered any launchable executables for this game.
-            or there are no executables available for your platform ({{ currentPlatform }})
-        </p>
-
-        <div class="text-xs mt-2">
-            <div v-for="(executable) in filteredExecutables" :key="executable.name"
-                class="grid grid-cols-[auto_1fr_auto] gap-2 items-center mb-2 w-full">
-                <div class="w-14 max-w-[80px]">
-                    <div class="bg-gray-200 dark:bg-gray-700 rounded-full px-2 py-1 w-fit">
-                        {{ executable.os }}
-                    </div>
-                </div>
-
-                <!-- Sections / Breadcrumbs must fade when too long -->
-                <div class="relative overflow-hidden ">
-                    <div class="flex flex-nowrap overflow-x-auto scrollbar-none max-w-full pr-4 fade-right">
-                        <div v-for="(section, i) in splitExecutableName(executable)" :key="i"
-                            class="text-center border border-gray-300 dark:border-gray-700 rounded-md px-2 py-1 mr-1 whitespace-nowrap">
-                            <span>{{ section }}</span>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="justify-self-end">
-                    <button class="text-white rounded-md px-3 py-1"
-                    :class="[
-                        {
-                            'bg-blue-500 hover:bg-blue-600': !gameActions?.isExecutableRunning(executable),
-                            'bg-red-500 hover:bg-red-600': gameActions?.isExecutableRunning(executable),
-                        },
-                    ]"
-                        @click="handleLaunch(executable)"
-                    >
-                        {{ gameActions?.isExecutableRunning(executable) ? 'Stop' : 'Play' }}
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-</template>
-
 <script setup lang="ts">
-import { EXECUTABLE_OS, GameActionsKey, getCurrentOS, isMacOS } from '@/constants/constants';
-import { GameActionsProvider, type Game, type GameExecutable } from '@/types/types';
-import { path } from '@tauri-apps/api';
-import { computed, inject } from 'vue';
+import { computed } from 'vue';
+import type { Game, GameExecutable, Platform } from '@/types/types';
+import { getCurrentOS, isMacOS, platformLabel } from '@/constants/constants';
+import {
+  ORIGIN_LABELS,
+  collectExecutables,
+  displaySegments,
+  getSteamEntry,
+} from '@/lib/executable-utils';
+import { useUserConfig } from '@/composables/use-user-config';
+import { useRunningProcesses } from '@/composables/use-running-processes';
+import StatusBadge from './StatusBadge.vue';
 
 const props = defineProps<{
-    game: Game
+  game: Game;
 }>();
 
 const emit = defineEmits<{
-    play: [{game: Game, executable: GameExecutable}]
-    stop: [{game: Game, executable: GameExecutable}]
-    install_and_play: [{game: Game, executable: GameExecutable}]
+  play: [executable: GameExecutable];
+  stop: [executable: GameExecutable];
+  addManual: [];
+  editManual: [executable: GameExecutable];
+  deleteManual: [executable: GameExecutable];
+  openSteam: [];
+  removeSteam: [];
 }>();
 
-const gameActions = inject<GameActionsProvider>(GameActionsKey);
-
-function isValidPath(name: string) {
-    const illegalChars = ['>', '<', ':', '"', '|', '?', '*'];
-    return !illegalChars.some(char => name.includes(char));
-}
-
-const validExecutables = computed(() =>
-    props.game.executables.filter(executable => isValidPath(executable.name))
-);
-
-const currentPlatform = getCurrentOS();
-
+const currentPlatform = getCurrentOS() as Platform;
 const isMac = isMacOS();
 
-const filteredExecutables = computed(() => {
-    const platformMatches = validExecutables.value.filter(
-        executable => executable.os === currentPlatform
-    );
+const { config } = useUserConfig();
+const { isRunning } = useRunningProcesses();
 
-    if (platformMatches.length > 0) {
-        return platformMatches;
-    }
-
-    return validExecutables.value;
-});
-
-const usingCrossPlatformFallback = computed(() => {
-    if (validExecutables.value.length === 0) {
-        return false;
-    }
-
-    return !validExecutables.value.some(executable => executable.os === currentPlatform);
-    // return props.game.executables.filter(executable => {
-    //     // Filter for current platform only
-    //     return executable.os === currentPlatform && !isValidPath(executable.name);
-    // });
-});
-
-function splitExecutableName(executable: GameExecutable) {
-    const allSections = executable.name.split(/\\|\//);
-    
-    const last = executable.name.split(/\\|\//).pop();
-    // remove file extension if there was none, just return the last section
-    const name = last?.split('.').slice(0, -1).join('.') || last;
-    return [
-        ...allSections.slice(0, -1),
-        name,
-    ];
-}
-
-function getExecutablePath(executable: GameExecutable) {
-    const allSections = executable.name.split(/\\|\//);
-    const last = executable.name.split(/\\|\//).pop();
-    // remove file extension if there was none, just return the last section
-    const name = last?.split('.').slice(0, -1).join('.') || last;
-    return [
-        ...allSections.slice(0, -1)
-    ].join(path.sep())
-}
-
-function getFilename(executable: GameExecutable) {
-    const last = executable.name.split(/\\|\//).pop();
-    // remove file extension if there was none, just return the last section
-    return last;
-}
+const collected = computed(() => collectExecutables(props.game, config.value, currentPlatform));
+const displayed = computed(() =>
+  collected.value.primary.length > 0 ? collected.value.primary : collected.value.fallback,
+);
+const usingFallback = computed(
+  () => collected.value.primary.length === 0 && collected.value.fallback.length > 0,
+);
+const steamEntry = computed(() => getSteamEntry(config.value, props.game.id));
+const steamExecutable = computed(() =>
+  collected.value.primary.find((executable) => executable.origin === 'steam'),
+);
+const steamRunning = computed(() =>
+  steamExecutable.value ? isRunning(props.game.id, steamExecutable.value) : false,
+);
 
 function handleLaunch(executable: GameExecutable) {
-    // Handle the launch logic here
-    console.log('Launching game:', props.game);
-    if(executable.is_running) {
-        emit('stop', {
-            game: props.game,
-            executable: {
-                path: getExecutablePath(executable),
-                segments: splitExecutableName(executable).length,
-                filename: getFilename(executable),
-                ...executable
-            },
-        });
-    } else {
-        if (!gameActions?.isGameExecutableInstalled(executable)) {
-            emit('install_and_play', {
-                game: props.game,
-                executable: {
-                    path: getExecutablePath(executable),
-                    segments: splitExecutableName(executable).length,
-                    filename: getFilename(executable),
-                    ...executable
-                },
-            });
-        } else {
-            emit('play', {
-                game: props.game,
-                executable: {
-                    path: getExecutablePath(executable),
-                    segments: splitExecutableName(executable).length,
-                    filename: getFilename(executable),
-                    ...executable
-                },
-            });
-        }
-     
-    }
-    
+  if (isRunning(props.game.id, executable)) {
+    emit('stop', executable);
+  } else {
+    emit('play', executable);
+  }
 }
-
 </script>
+
+<template>
+  <div class="text-sm text-gray-600 dark:text-gray-300">
+    <p
+      v-if="isMac"
+      class="mb-3 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-500 dark:bg-gray-900/60 dark:text-gray-400"
+    >
+      A small dummy window opens while playing. Discord on macOS usually only detects apps with a visible window.
+    </p>
+
+    <p
+      v-if="usingFallback"
+      class="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200"
+    >
+      Discord has no executable registered for <span class="font-medium">{{ platformLabel(currentPlatform) }}</span>.
+      The executables below are for other platforms; launching still works by creating a dummy runner with that name.
+    </p>
+
+    <p
+      v-if="displayed.length === 0"
+      class="rounded-lg border border-dashed border-amber-300 bg-amber-50/60 px-3 py-3 text-xs leading-relaxed text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200"
+    >
+      Discord has not registered any launchable executable for this game on
+      <span class="font-medium">{{ platformLabel(currentPlatform) }}</span>.
+      Add a manual executable name or use Steam setup below to create the dummy runner anyway.
+    </p>
+
+    <div v-else class="space-y-2">
+      <div
+        v-for="executable in displayed"
+        :key="`${executable.origin}|${executable.name}`"
+        class="rounded-lg border border-gray-200 p-2.5 dark:border-gray-700"
+      >
+        <div class="flex items-center gap-2">
+          <div class="flex min-w-0 flex-1 flex-col gap-1.5">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span
+                v-if="executable.origin === 'discord'"
+                class="rounded-full bg-gray-200 px-2 py-0.5 text-[11px] font-medium leading-tight text-gray-600 dark:bg-gray-700 dark:text-gray-300"
+              >
+                {{ executable.os }}
+              </span>
+              <StatusBadge v-else :tone="executable.origin === 'steam' ? 'indigo' : 'blue'">
+                {{ ORIGIN_LABELS[executable.origin] }}
+              </StatusBadge>
+              <StatusBadge v-if="executable.is_launcher && executable.origin === 'discord'" tone="gray">
+                Launcher
+              </StatusBadge>
+              <StatusBadge v-if="isRunning(game.id, executable)" tone="green" dot pulse>Running</StatusBadge>
+              <span
+                v-if="executable.label"
+                class="truncate text-[11px] text-gray-500 dark:text-gray-400"
+                :title="executable.label"
+              >
+                {{ executable.label }}
+              </span>
+            </div>
+
+            <!-- Path segments fade when too long -->
+            <div class="relative overflow-hidden">
+              <div class="scrollbar-none fade-right flex max-w-full flex-nowrap overflow-x-auto pr-4">
+                <div
+                  v-for="(section, i) in displaySegments(executable.name)"
+                  :key="i"
+                  class="mr-1 whitespace-nowrap rounded-md border border-gray-300 px-2 py-0.5 text-center text-xs dark:border-gray-700"
+                >
+                  {{ section }}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex shrink-0 items-center gap-1">
+            <template v-if="executable.origin === 'manual'">
+              <button
+                type="button"
+                class="rounded-md px-1.5 py-1 text-xs text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200"
+                :disabled="isRunning(game.id, executable)"
+                title="Edit manual executable"
+                @click="emit('editManual', executable)"
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                class="rounded-md px-1.5 py-1 text-xs text-red-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-red-500/10"
+                :disabled="isRunning(game.id, executable)"
+                title="Remove manual executable"
+                @click="emit('deleteManual', executable)"
+              >
+                Delete
+              </button>
+            </template>
+            <button
+              type="button"
+              class="min-w-[4.5rem] rounded-md px-3 py-1.5 text-sm font-medium text-white transition-colors"
+              :class="
+                isRunning(game.id, executable)
+                  ? 'bg-red-500 hover:bg-red-600'
+                  : 'bg-blue-500 hover:bg-blue-600'
+              "
+              @click="handleLaunch(executable)"
+            >
+              {{ isRunning(game.id, executable) ? 'Stop' : 'Play' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div
+      v-if="steamEntry"
+      class="mt-3 rounded-lg border border-indigo-200 bg-indigo-50/60 p-3 text-xs dark:border-indigo-500/30 dark:bg-indigo-500/10"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <p class="font-semibold text-indigo-800 dark:text-indigo-200">
+          Steam dummy · AppID {{ steamEntry.steam_app_id }}
+        </p>
+        <button
+          type="button"
+          class="shrink-0 rounded-md border border-red-300 px-2 py-1 text-[11px] text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-red-500/40 dark:text-red-300 dark:hover:bg-red-500/10"
+          :disabled="steamRunning"
+          :title="steamRunning ? 'Stop the Steam dummy before removing it' : 'Delete the generated manifest and dummy runner'"
+          @click="emit('removeSteam')"
+        >
+          Remove Steam dummy
+        </button>
+      </div>
+      <div class="mt-2 space-y-1 break-all text-gray-600 dark:text-gray-300">
+        <div><span class="text-gray-400">Manifest:</span> <span class="font-mono">{{ steamEntry.acf_path }}</span></div>
+        <div><span class="text-gray-400">Executable:</span> <span class="font-mono">{{ steamEntry.executable_path }}</span></div>
+      </div>
+    </div>
+
+    <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <button
+        type="button"
+        class="flex flex-col items-start rounded-lg border border-gray-200 px-3 py-2 text-left transition-colors hover:border-indigo-300 hover:bg-indigo-50/50 dark:border-gray-700 dark:hover:border-indigo-500/50 dark:hover:bg-indigo-500/10"
+        @click="emit('addManual')"
+      >
+        <span class="text-sm font-medium text-gray-800 dark:text-gray-100">+ Manual executable</span>
+        <span class="mt-0.5 text-[11px] leading-snug text-gray-500 dark:text-gray-400">
+          Know the exe name? Create the dummy without waiting for Discord's list.
+        </span>
+      </button>
+      <button
+        type="button"
+        class="flex flex-col items-start rounded-lg border border-gray-200 px-3 py-2 text-left transition-colors hover:border-indigo-300 hover:bg-indigo-50/50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-gray-200 disabled:hover:bg-transparent dark:border-gray-700 dark:hover:border-indigo-500/50 dark:hover:bg-indigo-500/10 dark:disabled:hover:border-gray-700"
+        :disabled="Boolean(steamEntry)"
+        @click="emit('openSteam')"
+      >
+        <span class="text-sm font-medium text-gray-800 dark:text-gray-100">Steam setup (opt-in)</span>
+        <span class="mt-0.5 text-[11px] leading-snug text-gray-500 dark:text-gray-400">
+          {{
+            steamEntry
+              ? 'Already configured — remove the current dummy first.'
+              : 'Make Discord detect the game through a Steam library. Safety checks included.'
+          }}
+        </span>
+      </button>
+    </div>
+  </div>
+</template>
 
 <style scoped>
 .fade-right {
-    -webkit-mask-image: linear-gradient(to right, black 85%, transparent 100%);
-    mask-image: linear-gradient(to right, black 85%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, black 85%, transparent 100%);
+  mask-image: linear-gradient(to right, black 85%, transparent 100%);
 }
 
 .scrollbar-none {
-    scrollbar-width: none;
-    -ms-overflow-style: none;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 .scrollbar-none::-webkit-scrollbar {
-    display: none;
+  display: none;
 }
 </style>

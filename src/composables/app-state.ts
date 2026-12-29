@@ -1,74 +1,43 @@
-import { createGlobalState } from '@vueuse/core'
-import { computed, ComputedRef, Ref, ShallowRef, shallowRef } from 'vue'
+import { ref, shallowRef } from 'vue';
 
 export const Pages = {
-    HOME: 'home',
-    PLAYGROUND: 'playground',
-} as const
-export type Pages = typeof Pages[keyof typeof Pages]
+  HOME: 'home',
+  PLAYGROUND: 'playground',
+} as const;
+export type Pages = (typeof Pages)[keyof typeof Pages];
+
+export type LogType = 'info' | 'error' | 'warning' | 'debug';
+
 export interface AppLogObject {
-    type: 'info' | 'error' | 'warning' | 'debug';
-    message: string;
-    timestamp: Date;
+  type: LogType;
+  message: string;
+  timestamp: Date;
 }
-export interface UseGlobalStateReturn {
-    page: ShallowRef<Pages>,
-    count: ShallowRef<number>,
-    doubleCount: ComputedRef<number>,
-    setPage: (newPage: Pages) => void,
-    increment: () => void,
-    logs: ShallowRef<AppLogObject[]>,
-    addLog: {
-        (type: 'info' | 'error' | 'warning' | 'debug', newLog: string): void;
-        (newLog: string): void;
-    };
-    clearLogs: () => void,
+
+const MAX_LOGS = 500;
+
+const page = ref<Pages>(Pages.HOME);
+const logs = shallowRef<AppLogObject[]>([]);
+
+export function setPage(newPage: Pages) {
+  page.value = newPage;
 }
-export const useGlobalState = createGlobalState(
-  () => {
-    // state
-    const page = shallowRef<Pages>(Pages.HOME)
 
-    const logs = shallowRef<AppLogObject[]>([])
+export function addLog(type: LogType, message: string): void;
+export function addLog(message: string): void;
+export function addLog(typeOrMessage: string, maybeMessage?: string): void {
+  const isExplicitType =
+    maybeMessage !== undefined && ['info', 'error', 'warning', 'debug'].includes(typeOrMessage);
+  const type = (isExplicitType ? typeOrMessage : 'info') as LogType;
+  const message = isExplicitType ? maybeMessage! : typeOrMessage;
+  const next = [...logs.value, { type, message, timestamp: new Date() }];
+  logs.value = next.length > MAX_LOGS ? next.slice(next.length - MAX_LOGS) : next;
+}
 
-    const count = shallowRef(0)
+export function clearLogs() {
+  logs.value = [];
+}
 
-    // getters
-    const doubleCount = computed(() => count.value * 2)
-
-    // actions
-    function increment() {
-      count.value++
-    }
-
-    function setPage(newPage: Pages) {
-      page.value = newPage
-    }
-
-    
-    function addLog(type: string | 'info' | 'error' | 'warning' | 'debug' , newLog?: string) {
-      if (!newLog) {
-        newLog = type;
-        type = 'info';
-      }
-      const formattedLog = `${newLog}`;
-      logs.value.push({ type: type as 'info' | 'error' | 'warning' | 'debug', message: formattedLog, timestamp: new Date() });
-    }
-
-    function clearLogs() {
-      logs.value = []
-    }
-
-    return {
-        page,
-        count, 
-        doubleCount,
-        setPage, 
-        increment,
-        logs,
-        addLog,
-        clearLogs
-    } as UseGlobalStateReturn
-  }
-)
-
+export function useGlobalState() {
+  return { page, setPage, logs, addLog, clearLogs };
+}

@@ -1,58 +1,87 @@
 <script setup lang="ts">
+import { APP_VERSION } from '@/constants/constants';
 import { Pages, useGlobalState } from '@/composables/app-state';
+import { useTheme } from '@/composables/use-theme';
 import IconRustLang from './IconRustLang.vue';
 import IconVueJs from './IconVueJs.vue';
 
-// Layout component for consistent page structure
+const { page, setPage } = useGlobalState();
+const { isDark, toggleTheme } = useTheme();
 
-const appState = useGlobalState();
-const { page, setPage } = appState;
-
+const navItems = [
+  { id: Pages.HOME, label: 'Home' },
+  { id: Pages.PLAYGROUND, label: 'Playground' },
+] as const;
 </script>
 
 <template>
-  <div class="flex flex-col h-dvh overflow-hidden bg-gray-100 dark:bg-gray-900">
-    <header class="bg-white dark:bg-gray-800 shadow-md">
-      <div class="container mx-auto px-4 py-4 flex items-center justify-between">
-        <div class="flex items-center space-x-2">
-          <img src="/logo.svg" alt="Logo" class="h-8 w-8" />
-          <h2 class="text-xl font-bold text-gray-900 dark:text-white"></h2>
+  <div class="flex h-dvh flex-col overflow-hidden bg-gray-100 dark:bg-gray-900">
+    <header class="bg-white shadow-md dark:bg-gray-800">
+      <div class="container mx-auto flex items-center justify-between gap-4 px-4 py-3">
+        <div class="flex min-w-0 items-center gap-2">
+          <img src="/logo.svg" alt="Logo" class="h-8 w-8 shrink-0" />
+          <div class="min-w-0">
+            <h2 class="truncate text-lg font-bold leading-tight text-gray-900 dark:text-white">
+              Discord Quest Completer
+            </h2>
+            <p class="text-[11px] leading-tight text-gray-500 dark:text-gray-400">
+              v{{ APP_VERSION }} · fork by Tk0huynh
+            </p>
+          </div>
         </div>
-        <nav>
-          <ul class="flex space-x-6">
-            <li>
-              <a href="#" 
-                class="text-gray-700 dark:text-gray-300 hover:text-indigo-600 dark:hover:text-indigo-400"
-                :class="{ 'text-indigo-600 dark:text-indigo-400': page === Pages.HOME }"
-                @click.prevent="setPage(Pages.HOME)"
-              >
-                Home
-              </a>
-            </li> 
-            <li>
-              <a href="#" 
-                class="text-gray-700 dark:text-gray-300 hover:text-indigo-600 dark:hover:text-indigo-400"
-                :class="{ 'text-indigo-600 dark:text-indigo-400': page === Pages.PLAYGROUND }"
-                @click.prevent="setPage(Pages.PLAYGROUND)"
-              >
-                Playground
-              </a>
-            </li>
-            <li>
-              <a href="#" class="text-gray-700 dark:text-gray-300 hover:text-indigo-600 dark:hover:text-indigo-400">Settings</a>
-            </li>
-          </ul>
+
+        <nav class="flex items-center gap-1 sm:gap-2">
+          <button
+            v-for="item in navItems"
+            :key="item.id"
+            type="button"
+            class="rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
+            :class="
+              page === item.id
+                ? 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300'
+                : 'text-gray-700 hover:bg-gray-100 hover:text-indigo-600 dark:text-gray-300 dark:hover:bg-gray-700/60 dark:hover:text-indigo-400'
+            "
+            @click="setPage(item.id)"
+          >
+            {{ item.label }}
+          </button>
+
+          <button
+            type="button"
+            class="ml-1 rounded-md border border-gray-200 p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white"
+            :title="isDark ? 'Switch to light theme' : 'Switch to dark theme'"
+            :aria-label="isDark ? 'Switch to light theme' : 'Switch to dark theme'"
+            @click="toggleTheme"
+          >
+            <svg v-if="isDark" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+            </svg>
+            <svg v-else xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
         </nav>
       </div>
     </header>
-    
+
     <main class="flex-grow overflow-y-auto">
       <slot></slot>
     </main>
-    
-    <footer class="bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 mt-auto">
-      <div class="container mx-auto px-4 py-4 text-center text-sm text-gray-600 dark:text-gray-400">
-        &copy; 2025 Built with <IconRustLang class="inline-block h-4 w-4 text-red-200 dark:text-white mx-0.5"/> Rust and <IconVueJs class="h-4 w-4 inline-block text-[#4FC08D] mx-0.5"/> Vue.js
+
+    <footer class="mt-auto border-t border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
+      <div class="container mx-auto flex flex-wrap items-center justify-center gap-x-2 gap-y-1 px-4 py-2.5 text-center text-xs text-gray-600 dark:text-gray-400">
+        <span>&copy; 2026 Discord Quest Completer</span>
+        <span class="hidden sm:inline">·</span>
+        <span>
+          Built with
+          <IconRustLang class="mx-0.5 inline-block h-3.5 w-3.5 text-red-200 dark:text-white" />
+          Rust and
+          <IconVueJs class="mx-0.5 inline-block h-3.5 w-3.5 text-[#4FC08D]" />
+          Vue.js
+        </span>
+        <span class="hidden sm:inline">·</span>
+        <span>Not affiliated with Discord</span>
       </div>
     </footer>
   </div>

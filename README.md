@@ -1,265 +1,193 @@
-<p>
-  <h1 align="center">Discord Quest Completer</h1>
-</p>
+# Discord Quest Completer
 
-![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/markterence/discord-quest-completer/build-release.yaml?branch=main&style=flat&label=build%20(release))
-[![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/markterence/discord-quest-completer/rust-check.yml?branch=main&style=flat&label=scheduled%20build%20%28every%202%20days%29)](https://github.com/markterence/discord-quest-completer/actions/workflows/rust-check.yml?query=branch%3Amain+event%3Aschedule)
+A small desktop helper (Tauri 2 + Vue 3 + TypeScript + Rust) that lets Discord detect a game you are "playing" so you can finish **Play a game** style Discord quests on your own schedule.
 
+This repository is a maintained fork of [markterence/discord-quest-completer](https://github.com/markterence/discord-quest-completer). It keeps the original UI style, upgrades the stack and fixes the parts that broke as Discord changed its game detection.
 
-> A quest completer for Discord. Discord Quest Completer. I don't know what to call this, but there it is.
-
-A Windows desktop application for Discord Rich Presence and completing Discord Quest for games without needing to install the full actual games/applications. Perfect for completing Discord Quests and showing off your gaming status without the storage burden.
-
-
-<!--
-Old attachments: Kept here since github dont provide way to remove/manage attached files.
-
-https://github.com/user-attachments/assets/34ff80c4-9e76-452c-9b02-e56f9ea706dd
-https://github.com/user-attachments/assets/de904123-07df-41a9-8db1-ff05cc7ccc9b
--->
-
-https://github.com/user-attachments/assets/de904123-07df-41a9-8db1-ff05cc7ccc9b
+> **Disclaimer**: This tool is intended for educational purposes and personal use. Please respect Discord's Terms of Service and game publishers' rights when using this application. The creators and maintainers are not liable for any damages, account suspensions, or other consequences that may arise from using this software. Use at your own risk. This project is not affiliated with, endorsed by, or connected to Discord in any way.
 
 ---
 
-## 📥 Installation
+## What's new in this fork (v26.12.28)
 
-### Windows
-
-You can download manually pre-built release binaries on the [Releases](https://github.com/markterence/discord-activity/releases) page.
-
-Alternatively, you can follow the [development setup instructions](#-development-setup) to build the app from source.
-
-> [!IMPORTANT]
-> Make sure you place or extract in a location where you have write or execute permissions.
-> 
-> The reason for this is that the app will create dummy game file in the same directory.
-> By default, the app will not need to be run as administrator, unless if it was installed in a directory that requires elevated permissions. (e.g. `C:\Program Files\`, root of `C:\`, etc.)
-
-
-> [!NOTE]
-> Webview2 is required to run the app. WebView2 comes preinstalled on Windows 11. On versions older than Windows 11 you may need to install it manually.
-> If you don't have it installed, you can download it from [here](https://developer.microsoft.com/en-us/microsoft-edge/webview2).
-
-
-## Uninstall
-
-To uninstall the app, simply go to the folder where you extracted or placed the app and delete it's folder and thats it.
-
-The content of the folder may look like this:
-
-```text
-discord-quest-completer/
-├── discord-quest-completer.exe (main app)
-├── data/ 
-│   ├── src-win.exe (runner dummy template)
-├── games/
-│    ├── <game-id>/
-```
-
-<!-- COMMENT:
-  This folder on local app data seems to only exists when using the installer or when Web API like local storage was used? 
-  Bring the section back once it's verified it was also existing using the quick portable builds.
--->
-<!--
-**Other optional files to remove when uninstalling:**
-
-Delete the `me.markterence.discordquestcompleter` folder on `%localappdata%`. 
-
-```bash
-# Put this on File Explorer's address bar to navigate on the folder.
-%localappdata%/me.markterence.discordquestcompleter
-```
-
-The folder `%localappdata%/me.markterence.discordquestcompleter` contains the WebView2 files used by Tauri for the this app. The contents of the folder varies per-user but it may look this this:
-
-```
-EBWebView
-.cookies
-```
-
-
-> The `%localappdata%` is a system variable on Windows and is equivalent to `C:\Users\<YOUR USER>\AppData\Local\`.
--->
+- **Fresh game list**
+  - The bundled list (`public/gamelist.json`) was regenerated from Discord's detectable-applications API (25,000+ games, trimmed from ~12 MB to ~3 MB by keeping only the fields the app uses).
+  - In the app, **Refresh list** tries the Discord API first, then the GitHub Pages mirror, and keeps the working list if both fail.
+  - `pnpm gamelist:update` regenerates the bundled list locally.
+- **Faster search for the 25k game list**
+  - Pre-built search index with diacritic/punctuation-insensitive matching (`spiderman` finds *Spider-Man*, `pokemon` finds *Pokémon™*).
+  - Ranked results (exact, prefix, alias, substring, executable name), `Enter` to add the top hit, `/` or `Ctrl+K` to focus search, `Esc` to close.
+- **Manual executable configuration**
+  - No Windows executable registered for a game, or Discord isn't detecting it? Add your own relative executable path (for example `Binaries/Win64/Game.exe` or `Game.exe`) and optionally a display label.
+  - Saved per app ID in `config.json`, can be edited or deleted at any time.
+  - Paths are validated on both sides (no absolute paths, `..`, reserved Windows names or invalid characters).
+- **Steam library mode (opt-in)**
+  - For quests whose game is only handled by Discord through Steam files, you can create a *dummy* Steam entry in a chosen Steam library:
+    - an `appmanifest_<SteamAppID>.acf` file containing a `DQCDummy` marker, and
+    - a copy of the dummy runner at `steamapps/common/<InstallFolder>/<executable>`.
+  - **Safety first**:
+    - Never overwrites an existing `appmanifest_<SteamAppID>.acf` or an existing folder in `steamapps/common`.
+    - Refuses duplicate Steam AppIDs or duplicate entries for a game.
+    - Every created file is recorded in the app config.
+    - **Remove Steam entry** deletes only the dummy executable and the `appmanifest` that still contains the `DQCDummy` marker; empty folders are cleaned up, anything else is left untouched and reported.
+  - Steam libraries are auto-detected from the Windows registry (`HKCU\Software\Valve\Steam\SteamPath`) and `libraryfolders.vdf`, with a manual `steamapps` path fallback.
+- **Reliable process management**
+  - Dummy runners are tracked by PID (keyed per game + executable) instead of killing every process with the same file name.
+  - Stopping uses `taskkill /F /T /PID` on Windows and process groups on Unix.
+  - A `game-process-exited` event clears the UI state when a dummy is closed from its own window/tray.
+- **Cleaner codebase**
+  - Rust backend split into focused modules (`gamelist`, `executable`, `config`, `steam`, `process`, `runner`, `rpc`).
+  - `HomeView.vue` split into `SelectedGamesList`, `GameActionsPanel`, `GameExecutables`, `ExecutableDialog`, `SteamDialog`, `BaseDialog`, `ConfirmDialog`, `StatusBadge` and `ToastHost`.
+  - Deprecated `reqwest 0.11`, `once_cell`, `tauri-plugin-dialog`, `fuse.js` and other unused pieces removed; dependencies updated (Vite 8, Vue 3.5, Tailwind CSS 4, Tauri 2.13, TypeScript 6, Vitest 5).
+- **Better UX**
+  - Status badges (Running, Steam, Manual, No executable), toasts, busy states, keyboard shortcuts and a compact status line showing the active list source and game count.
+  - Dark/light theme toggle is remembered between launches.
+  - Logs (capped) and a Playground page for testing the experimental Discord RPC feature.
 
 ---
 
-## ✨ Features
+## Download / install
 
-- Simulate playing verified Discord games without intalling a full game!
-- Complete Discord Quests requiring 15-minute gameplay (not yet tested for Stream the game Quests)
-- Only Discord Verified games are supported. The application fetches a list of games that Discord can automatically detect.
+Ready-to-use Windows builds are produced by GitHub Actions:
 
-## ⚙️ How It Works
+1. Open the **Actions** tab of the fork.
+2. Run **Release Build** (optionally with *Create a draft GitHub release* enabled).
+3. Download the `tauri-win-release` artifact, or the packaged `discord-quest-completer-win32-x64-<date>.zip` from the draft release.
 
-This app creates small executable files that mimic the actual game processes that Discord looks for when detecting a verified game to use it for it's Rich Presence activity.
-When launched/played, the tiny executables trigger Discord's Rich Presence/Registed Games detection. Discord checks if Game exe name is running, sometimes it needs to be a folder where the game is supposed to be, thats how mainly it detects the Games, we can clearly see this on the "Registered Games" in the settings.
+The zip contains:
 
-The dummy game executale files used by this program are placed in a folder called  `games/` folder relative to the main application's exe. As of release build v2025.10.07 the dummy executable file size is around 250kb, it could be smaller but it requires the end-users to install .NET Framework Runtime (which is sometimes comes pre-installed on an up-to-date Windows 11 PC's, so for now the dummy exe using WinAPI through C++ for compatibility rather than C#)
+```
+discord-quest-completer.exe   the app
+data/src-win.exe              dummy runner copied for every game/executable
+resources/                    app resources
+```
 
-> [!TIP]
-> After launching some games over a period of time, those files may accumulate. For a little maintenance, you can manually delete the created folders under the `games/` folder if you need to.
-
-
-<!--
-> _Currently, I am hesitant to add a file‑maintenance operation that deletes or clears the `games/` folder, because doing so may still cause unexpected issues. On Windows, the file system is case‑insensitive, so if you have a file named `Notes.txt` and you issue a command to delete `notes.txt`, Windows will still delete the `Notes.txt` file (the one that begins with a capital “N”)._
--->
-
-## Use Cases
-
-- Complete Discord Quests without downloading massive game files
-- Show-off playing the latest games on your status if you want to. (Even if you don't really have it.) (LOL)
-- Save disk space while still participating in Discord's Quest.
-- I want to complete the Quest but I don't want to install the game's anti-cheat, game is too big, or it won't run on my PC.
-- Useful for users with limited internet bandwidth or storage space
-
-<!-- ## 🚀 Planned Features and fixes
-
-- Make the "Stop" button work again if process was terminated outside of app's control.
-- Persist games that added on the list so it wont reset.
-- Discord Activity Simulator/playground (Customizable rich presence for developers and custom activities)
-- Set custom activity status from supported games
-- Linux and MacOS support (if possible) -->
-
-## :heart: Support :heart:
-
-
-[![GitHub][github-badge]][github-sponsors] - Become a Sponsor on GitHub. One time support, or a recurring donation
-
-[![Paypal][paypal-badge]][paypal] - One-time donation via PayPal
-
-<p align="center">
-  <img src="https://hoshizora.markterence.me/github-stargazers/markterence/discord-quest-completer?show_usernames=1&v=1" align="center" alt="stargazers"/>
-</p>
+Extract the whole folder and run `discord-quest-completer.exe`. Windows 10/11 with the WebView2 runtime is required (pre-installed on current Windows).
 
 ---
 
-## 🖥️ Supported Platforms
+## How to use
 
-- Windows 11 (not tested on Windows 10 but it should work)
+1. **Find a game**: type its name in the search bar and click **Add game**. The verified badge means the game is in Discord's detectable list.
+2. **Select it** in *Selected games*.
+3. **Pick an executable** under *Game Actions*:
+   - Discord-registered executables for your platform are listed with a **Play** button.
+   - If nothing suitable is listed, click **Add executable** and enter the relative path of the game's `.exe` (for example `Game.exe` or `Binaries/Win64/Game.exe`). A display label is optional.
+   - If Discord only recognises the game through Steam files, click **Configure Steam library…** and fill in the Steam AppID, the install folder name and the executable name (see below).
+4. Click **Play**. The app copies the platform dummy runner under `games/<app_id>/...` (or uses the Steam folder for Steam entries) and starts it with the game's title.
+5. Open Discord → **Settings → Activity Privacy** / your profile and check that the game appears as playing. Leave the dummy running until the quest is complete.
+6. Click **Stop** (or close the dummy window/tray icon) when you are done.
+7. Click **Remove** next to a selected game to tidy the list (stop running dummies first). You can remove manual executables and Steam entries from the same panel.
 
-### 🐧 Linux and 🍎 MacOS Support?
+### Where files are stored
 
-_TL;DR: Linux and macOS are not supported._
+| What | Location |
+| --- | --- |
+| App config (manual executables, Steam entries) | `%APPDATA%\me.markterence.discordquestcompleter\config.json` |
+| Dummy executables for normal/manual mode | `<folder containing discord-quest-completer.exe>\games\<app_id>\<relative exe path>` |
+| Steam dummy manifest | `<steamapps>\appmanifest_<SteamAppID>.acf` |
+| Steam dummy executable | `<steamapps>\common\<InstallFolder>\<executable name>` |
 
-Currently, only Windows is supported. I will try to add Linux support if I can. I don't have a macOS machine to test on, so macOS support is not going to happen.
+If `config.json` is corrupted, the app keeps a copy as `config.json.bak` and starts with an empty config.
 
-The reason for not having Linux and macOS support right now is that I want to make sure the dummy game runner has a minimal size — around 100KB or less for each platform.  
-For Windows, for example, I used Rust and the `windows` crate to access the Win32 API and create a dummy window. This compiles to a small 136KB executable.  
-I also tried a C# .NET app, which is fantastically small — only 7KB — but it may require the end-user to install the .NET 4.7 Runtime.
+### Steam library mode in detail
 
-For Linux, I don’t know where to start yet. I will try to explore more options to keep the runner binary small. It’s also a pain (Wine, Proton, etc. How does Discord detection even work on Linux? LMAO — same for macOS).  
-Additionally, if you are trying to run the windows build trough Wine in Linux, some of the dependencies such as Microsoft WebView2 somewhat problematic to install and get running.
+Discord detects many Steam games by reading `steamapps/appmanifest_<appid>.acf` and checking for the game's executable inside `steamapps/common/<installdir>`. Steam mode recreates that layout with a dummy executable:
+
+- **Steam AppID**: the numeric ID from the game's Steam store page URL (`store.steampowered.com/app/<SteamAppID>/...`) or SteamDB.
+- **Install folder**: the `installdir` Steam uses for the game (usually the game name without trademark symbols, e.g. `Shift At Midnight`). It must not already exist in `common`.
+- **Executable name**: relative path of the executable Discord expects (may include sub-folders, e.g. `Game/Binaries/Win64/Game.exe`). The app suggests a value based on the game name and the Windows executable from Discord's list; adjust it if needed.
+
+Safety behaviour:
+
+- If `appmanifest_<SteamAppID>.acf` or `common/<InstallFolder>` already exists, creation is refused and nothing is touched. This protects real installations.
+- The generated manifest contains `"DQCDummy" "1"`. Cleanup refuses to delete a manifest that no longer contains this marker (for example if Steam replaced it with a real one).
+- Only the dummy executable and empty folders are removed on cleanup. If other files are inside the folder they are left untouched and a warning is shown.
+- Steam itself may show the dummy entry as an installed app while it exists — remove the Steam entry once you no longer need it.
+
+> Steam auto-detection and the Windows runner are Windows-focused. On Linux/macOS the Steam dialog falls back to a manual `steamapps` path and `.app` bundles are not supported in Steam mode.
 
 ---
 
-## 🛠️ Tech Stack
+## Development
 
-- 🦀 Rust
-- 🌐 Vue.js
-- 🧰 Tauri
+### Prerequisites
 
-## 🧑‍💻 Development Setup
+- Node.js **22.12+** (CI uses Node 24) and pnpm **12** (`corepack enable` or `npm i -g pnpm@12`)
+- Rust **stable** with the platform C/C++ toolchain (MSVC Build Tools on Windows)
+- Tauri CLI is installed as a dev dependency
 
-### 🖥️ Recommended IDE Setup
-
-- [VS Code](https://code.visualstudio.com/) + [Volar](https://marketplace.visualstudio.com/items?itemName=Vue.volar) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
-
-### 📋 Requirements
-
-- Tauri - make sure the [pre-requisites](https://tauri.app/start/prerequisites/) are installed such as Rust.
-- NodeJS - use any that is latest or node 20+
-- pnpm - project uses pnpm as package manager for the frontend.
-
-### 🛠️ Development
-
-Install dependencies for the Vue.js frontend using pnpm
+### Commands
 
 ```bash
 pnpm install
-```
 
-Make sure to build and copy the dummy game binary from `src-win` and is add it on tauri application's "resources" folder.
+# Frontend only (browser, mocked Tauri APIs are not available for launching)
+pnpm dev
 
-```bash
-pnpm build:runner:win && pnpm copy:runner:win
-```
-
-Then run the Tauri dev command to start the development server.
-
-```bash
+# Full desktop app
 pnpm tauri dev
+
+# Type-check + production frontend build
+pnpm build
+
+# Unit tests (Vitest)
+pnpm test
+
+# Refresh the bundled game list (Discord API -> mirror fallback)
+pnpm gamelist:update
+
+# Build the Windows runner and copy it into src-tauri/resources
+pnpm build:runner:win
+pnpm copy:runner:win
+# (or a single command)
+pnpm sync:runner
 ```
 
-- Also, get the list of detecatable games from the Discord API: `GET /api/applications/detectable` or `GET /api/:version/applications/detectable` and place the JSON file in `src/assets/gamelist.json`
+`pnpm build` writes the frontend to `dist/`, which Tauri embeds. `src-tauri/resources/src-win.exe` must exist before `pnpm tauri build`; the helper scripts above (or CI) create it.
 
+### CI / builds
 
----
+- **`.github/workflows/ci.yml`** — runs on pushes/PRs to `main`:
+  - frontend job: `pnpm install --frozen-lockfile`, `pnpm test`, `pnpm build`;
+  - rust job (Windows): builds the runner, runs `cargo test --lib` for the Tauri crate and uploads the resolved `Cargo.lock`.
+- **`.github/workflows/build-release.yaml`** — `workflow_dispatch` only; builds the Windows release bundle with `tauri-action`, uploads `tauri-win-release`, and optionally creates a draft GitHub release with a date-based tag.
 
-## Other Thoughts
+There is no GitHub Pages mirror in this fork; live refreshes fall back to the upstream mirror (`markterence.github.io`) if the Discord API is unavailable.
 
-### The Discord's RPC server and Rich Presence 
+### Project layout
 
-There is also an experimental action like Discord RPC functionality along the selected game.
-It connects to Discord's RPC Gateway to send Activity updates for the selected game using its App ID, even if the game is not actually running. (This is Rich Presence only so Quests will not detect it)
-
-(This may not work for some time, as Discord updates their RPC and SDK. The syntax I used in the Rust code may not be updated, as it is not one of the main focus of this app.)
-
-Though this is functional as it uses Discord Rich Presence, what happens is it uses the App ID of some App on Discord and connects it to the RPC.  
-See: [Discord Developer Docs – Creating an App](https://discord.com/developers/docs/quick-start/getting-started#step-1-creating-an-app)
-
-For example, the App ID for Overwatch is `356875221078245376`, and we use it with something like [discordjs/rpc](https://github.com/discordjs/RPC).
-
-
-```js
-// Set this to your Client ID.
-const clientId = '356875221078245376'; // This is Overwatch's App ID on Discord, not one I created.
-DiscordRPC.register(clientId);
-
-const rpc = new DiscordRPC.Client({ transport: 'ipc' });
-const startTimestamp = new Date();
-
-// You will see "Verified Overwatch" on Discord Activity with custom details.
-rpc.setActivity({
-  details: `Bleet bleet`,
-  state: 'in bleet bleet party',
-  startTimestamp,
-});
+```
+src/                        Vue 3 frontend (TypeScript, Tailwind CSS 4)
+  components/               dialogs, lists, actionable panels, badges, toasts
+  composables/              global state, game library, user config, processes, RPC
+  lib/                      pure helpers: search index, executable utils, gamelist parsing (+ tests)
+  pages/                    HomeView, Playground
+  types/                    shared TypeScript types
+public/gamelist.json        bundled game list (trimmed, generated by scripts/update-gamelist.mjs)
+scripts/update-gamelist.mjs refreshes the bundled game list
+src-tauri/                  Tauri 2 Rust backend
+  src/gamelist.rs           fetch + trim Discord detectable list
+  src/executable.rs         path validation, dummy runner copies
+  src/config.rs             config.json persistence for manual executables & Steam entries
+  src/steam.rs              Steam library detection, ACF generation, safe create/cleanup
+  src/process.rs            PID-tracked launching/stopping and exit events
+  src/runner.rs, rpc.rs     experimental Discord RPC (discord-sdk)
+src-win/                    tiny native Windows dummy window/tray runner (C++ via cc)
+src-darwin/, src-linux/     macOS/Linux dummy runners
 ```
 
-This may not be the intended use of Discord's RPC and may violate their Terms of Service.  
-I am not entirely sure if you can use others' App IDs other than the ones you own in the Discord Developer Dashboard for the application you are developing.
-Use this feature at your own risk.
+### Tests
 
-
-### Disclaimer
-
-This tool is intended for educational purposes and personal use. Please respect Discord's terms of service, partners, game publishers and advertisers rights when using this application.
-
-The creators and maintainers of this project are not liable for any damages, account suspensions, or other consequences that may arise from using this software. Use at your own risk.
-
-Discord is a registered trademark of Discord Inc. It is referenced on this open-source project for descriptive and definition purposes only and does not imply any affiliation, sponsorship, or endorsement by Discord Inc in any way.
+- `src/lib/*.test.ts` — search normalisation/ranking, executable collection rules, gamelist parsing (Vitest).
+- `src-tauri/src/*.rs` — `#[cfg(test)]` modules for path validation, config handling, ACF/VDF/registry parsing, Steam AppID validation and gamelist parsing (`cargo test`).
 
 ---
 
-<!--
-## Other Alternatives
+## Credits & license
 
-If you can't install this application for any reason, there is some steps on a gist from [aamiaa](https://github.com/aamiaa/) that allows you to use Discord client's Web Inspector and paste the code provided and complete the quest.
+- Original project: [markterence/discord-quest-completer](https://github.com/markterence/discord-quest-completer) (MIT).
+- Fork maintenance and updates: [Tk0huynh](https://github.com/Tk0huynh).
+- Built with [Tauri](https://tauri.app), [Vue](https://vuejs.org), [Tailwind CSS](https://tailwindcss.com), [Vite](https://vite.dev) and [discord-sdk](https://github.com/discord/rust-sdk).
 
-See the guide here: https://gist.github.com/aamiaa/204cd9d42013ded9faf646fae7f89fbb
--->
-
-
-## License
-
-[MIT License](LICENSE)© Mark Terence Tiglao - 2025
-
----
-
-
-[github-badge]: https://img.shields.io/badge/-Github%20Sponsor-fafbfc?logo=GitHub%20Sponsors
-[github-sponsors]: https://github.com/sponsors/markterence
-[paypal-badge]: https://img.shields.io/badge/-Paypal-002991?logo=Paypal
-[paypal]: https://paypal.me/MarkTerenceTiglao
-
+Licensed under the MIT License — see [LICENSE](LICENSE).

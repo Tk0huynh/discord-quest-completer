@@ -1,730 +1,287 @@
 <script setup lang="ts">
-import { ref, computed, useTemplateRef, shallowRef, provide, nextTick, triggerRef } from 'vue';
-// import gameListData from '../assets/gamelist.json';
-import { onClickOutside, refDebounced, tryOnMounted } from '@vueuse/core';
-import { useFuse } from '@vueuse/integrations/useFuse'
-import { invoke } from '@tauri-apps/api/core';
-import { randomString } from '@/utils/random-string';
-import { GameActionsProvider, GameExecutable, type Game } from '@/types/types';
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue';
+import { onClickOutside, refDebounced } from '@vueuse/core';
+import type { Game, Platform } from '@/types/types';
+import { getCurrentOS, platformLabel } from '@/constants/constants';
+import { createSearchIndex, searchIndex } from '@/lib/search';
+import { errorMessage } from '@/lib/runtime';
+import { addLog } from '@/composables/app-state';
+import { pushToast } from '@/composables/use-toasts';
+import { useGameLibrary } from '@/composables/use-game-library';
+import { useUserConfig } from '@/composables/use-user-config';
+import { useRunningProcesses } from '@/composables/use-running-processes';
+import SelectedGamesList from '@/components/SelectedGamesList.vue';
+import GameActionsPanel from '@/components/GameActionsPanel.vue';
 import IconVerified from '@/components/IconVerified.vue';
-import { isEmpty } from 'lodash-es';
-import GameExecutables from '@/components/GameExecutables.vue';
-import { GameActionsKey } from '@/constants/constants';
-import { path } from '@tauri-apps/api';
-import { emit } from '@tauri-apps/api/event';
-import { useFetchGameList } from '@/composables/fetch-gamelist';
-import { UseFuseOptions } from '@vueuse/integrations';
-import Fuse from 'fuse.js';
-import { useGlobalState } from '@/composables/app-state';
-import TimedNotification from '@/components/TimedNotification.vue';
+import StatusBadge from '@/components/StatusBadge.vue';
 
-type DialogKey =
-    'none' | 
-    'rpc_message_1'|
-    'no_game_selected';;
-
-// Game list from JSON file
-// const gameDB = ref<Game[]>([]);
+const currentPlatform = getCurrentOS() as Platform;
 
 const {
-    gameDB,
-    isLoadingBundled,
-    isLoadingDiscord,
-    isLoadingGH,
-    fetchGameList,
-    isReadyGH,
-    isReadyBundled,
-    isReadyDiscord,
-    allFetchDone,
-} = useFetchGameList()
-const { addLog } = useGlobalState();
-const shouldShowNotificationContainer = computed(() => {
-    return isLoadingGH.value || isLoadingDiscord.value || isLoadingBundled.value ||
-           (isReadyGH.value || isReadyDiscord.value || isReadyBundled.value);
+  gameDB,
+  sourceLabel,
+  gameCount,
+  isLoading,
+  lastError,
+  initializeGameLibrary,
+  refreshGameList,
+} = useGameLibrary();
+const { loadConfig } = useUserConfig();
+const { runningList } = useRunningProcesses();
+
+const searchContainerRef = useTemplateRef<HTMLElement>('searchContainerRef');
+const searchInputRef = useTemplateRef<HTMLInputElement>('searchInputRef');
+
+// ---- Search -------------------------------------------------------------
+const searchQuery = ref('');
+const debouncedQuery = refDebounced(searchQuery, 120);
+const isDropdownOpen = ref(false);
+
+// Index is rebuilt only when the game list changes (cheap enough at ~25k games).
+const searchIdx = computed(() => createSearchIndex(gameDB.value));
+const outcome = computed(() => searchIndex(searchIdx.value, debouncedQuery.value, 12));
+const results = computed(() => outcome.value.results);
+const hasQuery = computed(() => debouncedQuery.value.trim().length > 0);
+
+onClickOutside(searchContainerRef, () => {
+  isDropdownOpen.value = false;
 });
 
-const dialogRef = useTemplateRef<HTMLDialogElement>('dialogRef');
-const searchResultContainerRef = useTemplateRef<HTMLElement>('searchResultContainerRef')
-const dialogMessage = ref('');
-const isDialogOpen = ref(false);
-const dialogKey = ref<DialogKey>('none')
-const isConnectedToRPC = ref(false);
-const isConnecting = ref(false);
+// ---- Selected games ------------------------------------------------------
+const selectedGames = ref<Game[]>([]);
+const selectedId = ref<string | null>(null);
 
-// Search functionality
-const searchQuery = shallowRef('');
-const debouncedSearchQuery = refDebounced(searchQuery, 300)
+const selectedGame = computed(
+  () => selectedGames.value.find((game) => game.id === selectedId.value) ?? null,
+);
+const selectedIds = computed(() => new Set(selectedGames.value.map((game) => game.id)));
 
-const searchResultsIsOpen = ref(false);
-const isOnSearchResults = ref(false);
-
-// Game status
-const currentlyPlaying = ref<string | null>(null);
-
-
-onClickOutside(searchResultContainerRef, () => {
-    searchResultsIsOpen.value = false;
-})
-
-// const searchResults = computed(() => {
-//     if (!debouncedSearchQuery.value) return [];
-//     const query = debouncedSearchQuery.value.toLowerCase();
-//     return gameDB.value.filter(game =>
-//         game.name.toLowerCase().includes(query) ||
-//         game.aliases?.some(alias => alias.toLowerCase().includes(query))
-//     );
-// });
-
-const COPYRIGHT_SYMBOL = '\u00A9';
-const TRADEMARK_SYMBOL = '\u2122';
-const REGISTERED_SYMBOL = '\u00AE';
-const ignoredSymbols = [COPYRIGHT_SYMBOL, TRADEMARK_SYMBOL, REGISTERED_SYMBOL];
-const ignoredSymbolsRegex = new RegExp(`[${ignoredSymbols.join('')}]`, 'g');
-const fuseOptions = computed<UseFuseOptions<Game>>(() => ({
-    fuseOptions: {
-        // Prioritize name and aliases for searching, then lastly executables
-        keys: [
-            { name: 'name', weight: 0.7 },
-            { name: 'aliases', weight: 0.2 },
-            { name: 'executables.name', weight: 0.1 },
-        ],
-        getFn: (obj: any, path: string[] | string) => {
-            const value = Fuse.config.getFn(obj, path);
-            return typeof value === "string"
-            ? value.replace(ignoredSymbolsRegex, "")
-            : value;
-        },
-        isCaseSensitive: false,
-        threshold: 0.5,        
-        // A score of 0indicates a perfect match, while a score of 1 indicates a complete mismatch
-        includeScore: true,
-        includeMatches: false
-    },
-    resultLimit: 12,
-    matchAllWhenSearchEmpty: false,
-}));
-
-const { results: searchResults } = useFuse(debouncedSearchQuery, gameDB, fuseOptions)
-
-// Selected games list
-const gameList = ref<Game[]>([]);
-// const selectedGame = ref<Game | null>(null);
-const selectedGameId = ref<string | null | undefined>(null);
-
-const selectedGame = computed(() => {
-    if (!selectedGameId.value) return null;
-    const found = gameList.value.find(g => g.uid === selectedGameId.value);
-    console.log('selectedGame computed - selectedGameId:', selectedGameId.value, 'found:', found);
-    return found || null;
-});
-
-function closeSearchResults() {
-    searchResultsIsOpen.value = false;
-}
-function openSearchResults() {
-    searchResultsIsOpen.value = true;
+function platformExeCount(game: Game): number {
+  return game.executables.filter((exe) => exe.os === currentPlatform).length;
 }
 
-// Function to add a game to the selected list
-function addGameToList(game: Game) {
-    if (!gameList.value.some(g => g.id === game.id)) {
-        gameList.value.push({
-            uid: randomString(),
-            ...game
-        });
-    }
-
-    closeSearchResults();
-}
-
-const forceRerenderKey = ref(0); 
-// Function to remove a game from the selected list
-function removeGameFromList(game: Game) {
-    const gameId = game.uid;
-    gameList.value = gameList.value.filter(game => game.uid !== gameId);
-    if (selectedGame.value?.uid === gameId) { 
-        // selectedGame.value = null;
-        selectedGameId.value = null;
-        forceRerenderKey.value++; 
-    }
+function isInList(game: Game): boolean {
+  return selectedIds.value.has(game.id);
 }
 
 function selectGame(game: Game) {
-    // selectedGame.value = game;
-    selectedGameId.value = game?.uid;
-    searchResultsIsOpen.value = false;
+  selectedId.value = game.id;
 }
 
-function canCreateDummyGame(game: Game | null) {
-    if (!game) {
-        return false;
-    }
-    // we can only create a dummy game if the game is not installed or game is not running
-    return !game.is_installed
+function addGame(game: Game) {
+  if (!isInList(game)) {
+    selectedGames.value = [...selectedGames.value, game];
+  }
+  selectedId.value = game.id;
+  isDropdownOpen.value = false;
+  searchQuery.value = '';
+  searchInputRef.value?.blur();
 }
 
-function canPlayGame(game: Game | null) {
-    if (!game) {
-        return false;
-    }
-    // we can only play a game if the game is installed and not running
-    return (game.is_installed && !game.is_running) ?? false;
+function removeGame(game: Game) {
+  if (runningList.value.some((process) => process.gameId === game.id)) {
+    pushToast('warning', `Stop ${game.name} before removing it from the list.`);
+    return;
+  }
+  selectedGames.value = selectedGames.value.filter((entry) => entry.id !== game.id);
+  if (selectedId.value === game.id) {
+    selectedId.value = selectedGames.value[0]?.id ?? null;
+  }
 }
 
-function isExecutableRunning(executable: GameExecutable) {
-    // Check if the executable is running
-    return executable.is_running ?? false;
-}
-function isGameExecutableInstalled(executable: GameExecutable) {
-    // Check if the executable is installed
-    return executable.is_installed ?? false;
+async function handleRefresh() {
+  await refreshGameList();
 }
 
-function isGameInstalled(game: Game | null) {
-    if (!game) {
-        return false;
-    }
-    // we can only play a game if the game is installed and not running
-    return game.is_installed ?? false;
+// ---- Keyboard shortcuts --------------------------------------------------
+function onGlobalKeydown(event: KeyboardEvent) {
+  const target = event.target as HTMLElement | null;
+  const isTyping =
+    target !== null &&
+    (target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT' ||
+      target.isContentEditable);
+
+  if ((event.key === '/' && !isTyping) || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k')) {
+    event.preventDefault();
+    searchInputRef.value?.focus();
+    isDropdownOpen.value = true;
+  } else if (event.key === 'Escape' && isDropdownOpen.value) {
+    isDropdownOpen.value = false;
+    searchInputRef.value?.blur();
+  }
 }
 
+onMounted(() => {
+  window.addEventListener('keydown', onGlobalKeydown);
 
-// Create a dummy game
-async function createDummyGame(game: Game | null, executable: GameExecutable) {
-    if (!game) {
-        return;
-    }
-    const gameUid = game.uid;
-    const gameToInstall = gameList.value.find(g => g.uid === gameUid);
-    const executableItem = gameToInstall?.executables.find(exe => exe.name === executable.name);
-    if (gameToInstall && executableItem) {
-        const payload =  { 
-            path: executable.path,
-            executable_name: executable.filename,
-            path_len: executable.segments,
-            app_id: Number(gameToInstall.id),
-            display_name: gameToInstall.name,
-        }
-        console.log(payload);
-        const result = await invoke('create_fake_game', payload)
-        console.log('Game created:', result);
-        gameToInstall.is_installed = true;
-        executableItem.is_installed = true;
-        return true;
-    }
-}
+  void initializeGameLibrary().catch((error) => {
+    addLog('error', `Game list initialization failed: ${errorMessage(error)}`);
+  });
 
+  void loadConfig().catch((error) => {
+    const message = errorMessage(error);
+    addLog('error', `Could not load saved settings: ${message}`);
+    pushToast('error', `Could not load saved settings: ${message}`, 6500);
+  });
+});
 
-async function installAndPlay({game, executable}: {game: Game, executable: GameExecutable}) {
-    if (!game) {
-        return;
-    }
-    const gameCreated = await createDummyGame(game, executable);
-    if (gameCreated) {
-        playGame({game, executable});
-    } else {
-        console.error('Failed to create game');
-        addLog('error', 'Failed to create game');
-    }
-}
-// Play game function
-async function playGame({game, executable}: {game: Game, executable: GameExecutable}) {
-    if (!game) {
-        return;
-    }
-    const gameUid = game.uid;
-    try {
-        console.log(`Playing game: ${gameUid}`);
-        addLog('info', `Playing game: ${game.name}`);
-        addLog('info', `Executable: ${executable.name}`);
-        currentlyPlaying.value = game.id;
-        // find the game in the list
-        const gameToPlay = gameList.value.find(g => g.uid === gameUid);
-        const executableItem = gameToPlay?.executables.find(exe => exe.name === executable.name);
-        if (gameToPlay && executableItem) {
-            const payload =  { 
-                name: game.name,
-                path: executable.path,
-                executable_name: executable.filename,
-                path_len: executable.segments,
-                app_id: Number(gameToPlay.id),
-                exec_path: path.join(executable.path!, executable.filename!),
-            } 
-            await invoke('run_background_process', payload);
-            gameToPlay.is_running = true;
-            executableItem.is_running = true; 
-        }
-        // In a real app, this would invoke a Tauri command to launch the game
-       
-    } catch (error) {
-        console.error('Failed to launch game:', error);
-    }
-}
-
-// Stop playing
-async function stopPlaying({game, executable}: {game: Game, executable: GameExecutable}) {
-    if (!game) {
-        return;
-    }
-    console.log('Stopped playing game');
-    const gameUid = game.uid;
-    
-    currentlyPlaying.value = null;
-
-    const gameToPlay = gameList.value.find(g => g.uid === gameUid);
-    const executableItem = gameToPlay?.executables.find(exe => exe.name === executable.name);
-    if (gameToPlay && executableItem) {
-        try {
-            await invoke('stop_process', {
-                exec_name: executable.filename!
-            })
-            addLog('info', `Stopped game process: ${game.name}`);
-            addLog('info', `Stopped Executable: ${executable.name}`);
-        } catch (error) {
-            console.error('Failed to stop game process:', error);
-            const errorMessage = (error instanceof Error) ? error.message : String(error);
-            addLog('error', 'Failed to stop game process' + errorMessage);
-            // Even if stopping fails, we still update the state
-            gameToPlay.is_running = false;
-            executableItem.is_running = false;
-        } finally {
-            gameToPlay.is_running = false;
-            executableItem.is_running = false;
-        }
-    }
-}
-
-function getExecutables(game: Game) {
-    return game.executables.map(exe => exe.name)
-}
-
-async function handleTestRPC(game: Game | null) {
-    let state = isConnectedToRPC.value ? 'disconnect' : 'connect';
-
-    console.log('Testing RPC for game:', game);
-    if (!game && state === 'connect') {
-        showDialog('no_game_selected');
-        return;
-    }
-    if (state === 'disconnect' || isConnecting.value) {
-        // await invoke('connect_to_discord_rpc_2', { app_id: "0", discord_state: "disconnect" })
-        // invoke('connect_to_discord_rpc_3', {
-        //     activity_json: JSON.stringify({
-        //         app_id: selectedGame.value?.id
-        //     }),
-        //     action: 'disconnect',
-        // })
-        emit('event_disconnect');
-        
-        isConnectedToRPC.value = false;
-        game!.is_running = false;
-        currentlyPlaying.value = null;
-        isConnecting.value = false;
-        return;
-    }
-    showDialog('rpc_message_1');
-}
-
-async function continueRPCRisk(game: Game | null) {
-    if (!game) {
-        return;
-    }
-    const gameUid = game.uid;
-    const gameToTest = gameList.value.find(g => g.uid === gameUid);
-    if (gameToTest) {
-        console.log('Testing RPC for game:', gameToTest);
-        isConnecting.value = true;
-        // invoke('connect_to_discord_rpc_2', { app_id: gameToTest.id, discord_state: "connect" })
-        invoke('connect_to_discord_rpc_3', {
-            activity_json: JSON.stringify({
-                app_id: gameToTest.id,
-            }),
-            action: 'connect',
-        })
-        .then(() => {
-            isConnectedToRPC.value = true;
-            gameToTest.is_running = true;
-            currentlyPlaying.value = gameToTest.id;
-            isConnecting.value = false;
-        })
-
-        hideDialog();
-    }
-}
-
-function handleSearchBlur() {
-    setTimeout(() => {
-        if (!isOnSearchResults.value) {
-            searchResultsIsOpen.value = false;
-        }
-    }, 200);
-}
-
-function showDialog(message: DialogKey) {
-    isDialogOpen.value = true;
-    dialogMessage.value = message;
-    dialogKey.value = message;
-    if(!isEmpty(message)) {
-        dialogRef.value?.showModal();
-    }
-}
-
-function hideDialog() {
-    dialogRef.value?.close(); 
-    dialogMessage.value = '';
-    isDialogOpen.value = false;
-}
-
-
-provide<GameActionsProvider>(GameActionsKey, {
-    canPlayGame,
-    isGameInstalled,
-    isExecutableRunning,
-    isGameExecutableInstalled,
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onGlobalKeydown);
 });
 </script>
 
 <template>
-    <div class="container mx-auto px-4 py-8">
-        <!-- Center dialog -->
-        <dialog id="dialog" class="dialogStyle inset-0 bg-gray-800 bg-opacity-50
-        border border-gray-300 dark:border-gray-600 rounded-lg
-        transition-opacity duration-300 ease-in-out z-50
-        "
-        style="left: 50%; top: 50%; transform: translate(-50%, -50%)"
-        ref="dialogRef">
-            <div class="flex flex-col items-center justify-center p-6" >
-                <div class="mb-4 text-gray-500 dark:text-gray-400">
-                    <div v-if="dialogKey === 'rpc_message_1'">
-                        <p>
-                        This is only a feature in development.  
-                        </p>
-                        <p class="my-2">
-                            It works but due to the nature that it tricks Discord into thinking you are playing a game
-                            by sending an RPC using actual game ID rather than letting Discord detect you have a game/application running. 
-                        </p>
-                        <p>
-                        This may flag your account as suspicious for self-botting.
-                        </p>
-                    </div>
-
-                    <div v-if="dialogKey === 'no_game_selected'">
-                        <p>
-                            No game selected. Please select a game from the list on the left.
-                        </p>
-                    </div>
-                </div>
-                <div class="gap-2 flex">
-                    <button
-                    
-                    class="
-                text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 
-                border border-gray-300 dark:border-gray-600 rounded-lg px-4 py-1"
-                @click="hideDialog()">
-                    <span  v-if="dialogKey == 'rpc_message_1'">
-                        Cancel 
-                    </span>
-                    <span v-else>OK</span>
-                </button>
-                
-                <button 
-                v-if="dialogKey === 'rpc_message_1'"
-                class="text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 
-                border border-gray-300 dark:border-gray-600 rounded-lg px-4 py-1"
-                @click="continueRPCRisk(selectedGame)">
-                    Accept risk and continue
-                </button>
-                </div>
-            </div>
-        </dialog>
-        <h1 class="text-3xl font-bold text-gray-900 dark:text-white mb-6 text-center">
-            Handler
-        </h1>
-
-        <!-- refetch game list fetch status. will appear on top left -->
-        <Transition 
-            enter-active-class="transition-opacity duration-300 delay-100 ease-in-out"
-            leave-active-class="transition-opacity duration-600 delay-100 ease-in-out"  
-            enter-from-class="opacity-0 translate-y-2 ease-in-out"
-            enter-to-class="opacity-100 translate-y-0 ease-in-out"
-        >
-            <div class="absolute top-20 left-4 z-20 " v-if="shouldShowNotificationContainer && !allFetchDone">
-                <!-- Fetching from mirror loading indicator --> 
-                <Transition 
-                    enter-active-class="transition-opacity duration-300 delay-100 ease-in-out"
-                    leave-active-class="transition-opacity duration-600 delay-100 ease-in-out"  
-                    enter-from-class="opacity-0 translate-y-2 ease-in-out"
-                    enter-to-class="opacity-100 translate-y-0 ease-in-out"
-                >
-                    <div v-if="isLoadingGH" class="text-sm text-gray-500 dark:text-gray-400">
-                        Fetching game list from GitHub mirror... 
-                      <div class="border-full h-2 w-2 bg-green-500 rounded-full inline-block ml-2 animate-pulse"></div>
-                    </div>
-                </Transition>
-                <TimedNotification
-                    :is-ready="isReadyGH" 
-                    :duration="1500"
-                    container-class="text-sm text-gray-500 dark:text-gray-400"
-                > 
-                    Game list from mirror fetched <span class="text-green-400">✓</span>
-                </TimedNotification>
-
-                <!-- Fetching from Discord loading indicator -->
-                <Transition 
-                    enter-active-class="transition-opacity duration-300 delay-100 ease-in-out"
-                    leave-active-class="transition-opacity duration-600 delay-100 ease-in-out"  
-                    enter-from-class="opacity-0 translate-y-2 ease-in-out"
-                    enter-to-class="opacity-100 translate-y-0 ease-in-out"
-                >
-                    <div v-if="isLoadingDiscord" class="text-sm text-gray-500 dark:text-gray-400">
-                        Fetching game list directly from Discord...
-                        <div class="border-full h-2 w-2 bg-green-500 rounded-full inline-block ml-2 animate-pulse"></div>
-                    </div>
-                </Transition>
-                <TimedNotification
-                    :is-ready="isReadyDiscord" 
-                    :duration="1500"
-                    container-class="text-sm text-gray-500 dark:text-gray-400"
-                > 
-                    Game list from Discord fetched <span class="text-green-400">✓</span>
-                </TimedNotification>
-
-                
-                <!-- Fetching from bundled loading indicator -->
-                <Transition 
-                    enter-active-class="transition-opacity duration-300 delay-100 ease-in-out"
-                    leave-active-class="transition-opacity duration-600 delay-100 ease-in-out"  
-                    enter-from-class="opacity-0 translate-y-2 ease-in-out"
-                    enter-to-class="opacity-100 translate-y-0 ease-in-out"
-                >
-                    <div v-if="isLoadingBundled" class="text-sm text-gray-500 dark:text-gray-400">
-                        Fetching game list from bundled game list...
-                        <div class="border-full h-2 w-2 bg-green-500 rounded-full inline-block ml-2 animate-pulse"></div>
-                    </div>
-                </Transition>
-                <TimedNotification
-                    :is-ready="isReadyBundled" 
-                    :duration="1500"
-                    container-class="text-sm text-gray-500 dark:text-gray-400"
-                > 
-                    Game list from bundle pre-loaded <span class="text-green-400">✓</span>
-                </TimedNotification>
-
-            </div>
-        </Transition>
-
-        <!-- Search Bar -->
-        <div class="mb-8">
-            <div class="relative" ref="searchResultContainerRef">
-               <div>
-                 <input v-model="searchQuery" type="text" placeholder="Search Discord Verified games..."
-                    class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-gray-700 dark:text-white"
-                    @focus="openSearchResults" @blur="handleSearchBlur" />
-
-                <!-- buttons to refetch game list -->
-                <button
-                    @click="fetchGameList()"
-                    class="absolute right-0 top-1/2 transform -translate-y-1/2 px-3 mr-2 py-1 text-sm bg-gray-200 dark:bg-gray-600 hover:bg-gray-300 dark:hover:bg-gray-500 text-gray-700 dark:text-white rounded-md">
-                    <span class="wrap whitespace-nowrap text-xs">
-                        Refetch Game List
-                    </span>
-                </button>   
-               </div>
-                <div v-if="searchResultsIsOpen" @click="isOnSearchResults = true"
-                    class="absolute z-50 mt-1 w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg shadow-lg max-h-60 overflow-y-auto">
-                    <div v-if="searchResults.length > 0">
-                        <div v-for="game in searchResults" :key="game.item.id"
-                            class="p-3 hover:bg-gray-100 dark:hover:bg-gray-700 border-b border-gray-200 dark:border-gray-700 last:border-b-0">
-                            <div class="flex justify-between items-center">
-                                <div>
-                                    <div class="font-medium text-gray-800 dark:text-white">
-                                        {{ game.item.name }}
-                                    </div>
-                                    <div class="text-sm text-gray-500 dark:text-gray-400">ID: {{ game.item.id }}</div>
-                                    <div class="text-xs text-gray-500 dark:text-gray-400">
-                                        Executables:
-                                        <ul class="list-disc list-inside">
-                                            <li v-for="exe in game.item.executables" :key="exe.name"
-                                                class="text-gray-500 dark:text-gray-400">
-                                                <span class="font-mono">
-                                                {{ exe.name }}
-                                                ({{ exe.os }})</span>
-                                            </li>
-                                        </ul>
-                                    </div>
-                                </div>
-                                <button @click="addGameToList(game.item)"
-                                    class="ml-2 px-3 py-1 text-sm bg-indigo-600 hover:bg-indigo-700 text-white rounded-md">
-                                    Add game to list
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                    <!-- Some help -->
-                    <div v-if="searchResults.length === 0"
-                        class="p-3 hover:bg-gray-100 dark:hover:bg-gray-700 border-b border-gray-200 dark:border-gray-700 last:border-b-0 text-gray-500 dark:text-gray-400">
-                        Search for games by name. <br>
-                        Click "Add game to list" to add them to your selected games.
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Two-Column Layout with right fixed column -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 relative">
-            <!-- Left Column: Selected Games (scrollable) -->
-            <!--  max-h-[70vh] overflow-y-auto : add these somewhere to just scroll the content  -->
-            <div class="bg-white dark:bg-gray-800 p-4 rounded-lg shadow">
-                <h2
-                    class="text-xl font-bold text-gray-900 dark:text-white mb-4 sticky top-0 bg-white dark:bg-gray-800 py-2 z-10">
-                    Games</h2>
-                <div v-if="gameList.length === 0" class="text-gray-500 dark:text-gray-400 text-center py-8">
-                    No games selected. Search and add games from the search bar.
-                </div>
-                <div v-else class="space-y-4">
-                    <div v-for="game in gameList" :key="game.id" 
-                        class="p-3 border border-gray-200 dark:border-gray-700 rounded-lg
-                        hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-colors 
-                        duration-200 ease-in-out" 
-                        :class="[
-                            {
-                                'ring-1 ring-violet-500/40 shadow-[0px_0px_8px_2px_#8e51ff50] bg-gray-100 dark:bg-gray-700/40': selectedGame?.uid === game.uid,
-                            }
-                        ]" @click="selectGame(game)"
-                    >
-                        <div class="flex justify-between items-center">
-                            <div class="flex items-center gap-1">
-                                <div class="font-medium text-gray-800 dark:text-white">{{ game.name }}</div>
-                                <div class="relative inline-flex items-center">
-                                    <div class="w-2 h-2 bg-white absolute rounded-full" style="left: 50%; top: 50%; transform: translate(-50%, -50%)"></div>
-                                    <div class="relative inline-block">
-                                     <IconVerified class="w-5 h-5 text-indigo-500 dark:text-indigo-400"></IconVerified>
-                                    </div>
-                                </div>
-                            </div>
-                            <button @click="removeGameFromList(game)" class="text-red-300 hover:text-red-400"
-                                v-if="!game.is_running"> 
-                                Remove
-                            </button>
-                        </div>
-                        <div class="flex space-x-2 mt-2">
-                            <!-- Previously play button was here -->
-                            <div class="text-sm text-green-500 dark:text-green-400" v-if="game.is_running">
-                                Running
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Right Column: Game Actions (fixed position) -->
-            <div class="bg-white dark:bg-gray-800 p-4 rounded-lg shadow md:sticky md:top-4 self-start" :key="forceRerenderKey">
-                <h2 class="text-xl font-bold text-gray-900 dark:text-white mb-4">Game Actions</h2>
-                <div class="space-y-4">
-                    <div class="text-gray-500 dark:text-gray-400 mb-2 text-sm" v-if="!selectedGame || selectedGame === null">
-                        Select a game from the left to perform actions.
-                    </div>
-                    
-                    <div v-if="selectedGame" class="text-gray-500 dark:text-gray-400 mb-4 text-sm">
-                        <strong>Name:</strong> {{ selectedGame.name }}<br>
-                        <strong>ID:</strong> {{ selectedGame.id }}<br>
-                        <strong v-if="selectedGame.aliases && selectedGame.aliases.length > 0">Aliases:</strong>
-                        <ul v-if="selectedGame.aliases && selectedGame.aliases.length > 0" class="list-disc list-inside" >
-                            <li v-for="alias in selectedGame.aliases" :key="alias"
-                                class="text-gray-500 dark:text-gray-400">
-                                <span class="font-mono">{{ alias }}</span>
-                            </li>
-                        </ul>
-                    </div>
-                    <button @click="handleTestRPC(selectedGame)"
-                        class="w-full py-2 rounded-lg bg-gray-600 hover:bg-gray-700 text-white">
-                        {{ isConnecting || isConnectedToRPC ? 'Disconnect to Discord Gateway' : 'Test RPC' }}
-                    </button>
-
-                    <!-- <button :disabled="!canCreateDummyGame(selectedGame)" @click="createDummyGame(selectedGame)" class="w-full py-2 rounded-lg"
-                        :class="[
-                            canCreateDummyGame(selectedGame)
-                                ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
-                                : 'bg-indigo-400 cursor-not-allowed text-gray-200'
-                        ]">
-                        Create Dummy Game
-                    </button> -->
-
-                    <!-- divider -->
-                    <div class="border-t border-gray-200 dark:border-gray-700 my-4"></div>
-
-                    <GameExecutables v-if="selectedGame" :game="selectedGame" 
-                        @play="playGame"
-                        @stop="stopPlaying"
-                        @install_and_play="installAndPlay"
-                    />
-
-                    <!-- <button @click="playGame(selectedGame)" :disabled="!canPlayGame(selectedGame)"
-                        class="w-full py-2 rounded-lg" :class="[
-                            !canPlayGame(selectedGame)
-                                ? 'bg-green-400 cursor-not-allowed text-gray-100'
-                                : 'bg-green-600 hover:bg-green-600 text-white'
-                        ]">
-                        {{ currentlyPlaying === selectedGame?.id ? 'Playing...' : 'Play' }}
-                    </button>
-
-                    <button @click="stopPlaying(selectedGame)" :disabled="!selectedGame?.is_running" :class="[
-                        'w-full py-2 rounded-lg',
-                        !selectedGame?.is_running
-                            ? 'bg-gray-400 cursor-not-allowed text-gray-200'
-                            : 'bg-red-600 hover:bg-red-700 text-white'
-                    ]">
-                        Stop Playing
-                    </button> -->
-                </div>
-
-                <!-- Divider -->
-                <div class="border-t border-gray-200 dark:border-gray-700 my-5"></div>
-
-                <div class="mt-6 p-4 border border-gray-200 dark:border-gray-700 rounded-lg">
-                    <h3 class="font-medium text-gray-800 dark:text-white mb-2">Status</h3>
-                    <div class="text-sm text-gray-500 dark:text-gray-400 mb-2">
-                        Check Discord to see if it displays that you are playing a game.
-                    </div>
-                    <div v-if="currentlyPlaying" class="text-gray-500 dark:text-gray-400">
-                        Currently playing: <span class="text-green-600"> {{gameList.find(g => g.id ===
-                            currentlyPlaying)?.name }}</span>
-                    </div>
-                    <div v-else class="text-gray-500 dark:text-gray-400">
-                        Not playing any game
-                    </div>
-                </div>
-
-                <div v-if="selectedGame" class="my-4">
-                    <h3 class="font-medium text-gray-800 dark:text-white mb-2">Game Info</h3>
-                    <!-- Game info -->
-                    <!-- <div class="text-sm text-gray-500 dark:text-gray-400 mb-2">
-                    
-                        <strong>Aliases:</strong>
-                        <ul class="list-disc list-inside">
-                            <li v-for="alias in selectedGame.aliases" :key="alias"
-                                class="text-gray-500 dark:text-gray-400">
-                                <span class="font-mono">{{ alias }}</span>
-                            </li>
-                        </ul>
-                        <strong>Executables:</strong>
-                        <ul class="list-disc list-inside">
-                            <li v-for="exe in getExecutables(selectedGame)" :key="exe"
-                                class="text-gray-500 dark:text-gray-400">
-                                <span class="font-mono">{{ exe }}</span>
-                            </li>
-                        </ul>
-                    </div> -->
-                </div>
-            </div>
-        </div>
+  <div class="container mx-auto px-4 py-6">
+    <div class="mb-5">
+      <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Quest handler</h1>
+      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        Pick a Discord-verified game, start its dummy executable, and keep it running while Discord counts
+        quest progress. Use the Playground tab to watch logs.
+      </p>
     </div>
+
+    <!-- Search bar -->
+    <div class="mb-5">
+      <div ref="searchContainerRef" class="relative">
+        <div class="relative">
+          <input
+            ref="searchInputRef"
+            v-model="searchQuery"
+            type="text"
+            role="combobox"
+            aria-controls="game-search-results"
+            :aria-expanded="isDropdownOpen"
+            aria-autocomplete="list"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Search Discord verified games… (press / or Ctrl+K)"
+            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 pr-36 text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder:text-gray-400"
+            @focus="isDropdownOpen = true"
+            @input="isDropdownOpen = true"
+            @keydown.enter.prevent="results.length > 0 && addGame(results[0])"
+          />
+
+          <button
+            type="button"
+            class="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1.5 rounded-md bg-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-300 disabled:cursor-not-allowed disabled:opacity-70 dark:bg-gray-600 dark:text-white dark:hover:bg-gray-500"
+            :disabled="isLoading"
+            title="Fetch the newest game list from the Discord API (falls back to the GitHub mirror)"
+            @click="handleRefresh"
+          >
+            <span
+              v-if="isLoading"
+              class="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500"
+            ></span>
+            {{ isLoading ? 'Refreshing…' : 'Refresh list' }}
+          </button>
+        </div>
+
+        <!-- Results dropdown -->
+        <div
+          v-if="isDropdownOpen"
+          id="game-search-results"
+          role="listbox"
+          class="absolute z-50 mt-1 w-full overflow-hidden rounded-lg border border-gray-300 bg-white shadow-lg dark:border-gray-600 dark:bg-gray-800"
+        >
+          <div class="max-h-80 overflow-y-auto">
+            <div
+              v-if="!searchQuery.trim()"
+              class="p-3 text-sm leading-relaxed text-gray-500 dark:text-gray-400"
+            >
+              Search {{ gameCount.toLocaleString() }} games by name, alias, or executable.
+              <span class="whitespace-nowrap">
+                Press <kbd class="rounded border border-gray-300 px-1 text-[11px] dark:border-gray-600">/</kbd>
+                or <kbd class="rounded border border-gray-300 px-1 text-[11px] dark:border-gray-600">Ctrl</kbd>+<kbd class="rounded border border-gray-300 px-1 text-[11px] dark:border-gray-600">K</kbd>
+                to jump here.
+              </span>
+              <kbd class="rounded border border-gray-300 px-1 text-[11px] dark:border-gray-600">Enter</kbd> adds the top result.
+            </div>
+
+            <template v-else-if="results.length > 0">
+              <button
+                v-for="game in results"
+                :key="game.id"
+                type="button"
+                role="option"
+                :aria-selected="isInList(game)"
+                class="flex w-full items-center justify-between gap-3 border-b border-gray-200 px-3 py-2.5 text-left transition-colors last:border-b-0 hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-700/70"
+                @click="addGame(game)"
+              >
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="truncate font-medium text-gray-800 dark:text-white">{{ game.name }}</span>
+                    <IconVerified
+                      v-if="platformExeCount(game) > 0"
+                      class="h-3.5 w-3.5 shrink-0 text-indigo-500 dark:text-indigo-400"
+                    />
+                    <StatusBadge v-else tone="amber">No {{ platformLabel(currentPlatform) }} exe</StatusBadge>
+                  </div>
+                  <div class="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">
+                    ID {{ game.id }} · {{ platformExeCount(game) }} {{ platformLabel(currentPlatform) }} exe ·
+                    {{ game.executables.length }} total
+                    <template v-if="game.aliases && game.aliases.length > 0">
+                      · aka {{ game.aliases.slice(0, 2).join(', ') }}
+                    </template>
+                  </div>
+                </div>
+                <span
+                  class="shrink-0 rounded-md px-2.5 py-1 text-xs font-medium"
+                  :class="
+                    isInList(game)
+                      ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                      : 'bg-indigo-600 text-white'
+                  "
+                >
+                  {{ isInList(game) ? 'Added ✓' : 'Add' }}
+                </span>
+              </button>
+            </template>
+
+            <div v-else class="p-3 text-sm text-gray-500 dark:text-gray-400">
+              No games match “{{ debouncedQuery }}”. Try a shorter name, an alias, or an executable name.
+            </div>
+          </div>
+
+          <div
+            v-if="hasQuery && results.length > 0"
+            class="border-t border-gray-200 bg-gray-50 px-3 py-1.5 text-[11px] text-gray-500 dark:border-gray-700 dark:bg-gray-900/50 dark:text-gray-400"
+          >
+            Showing {{ results.length }} of {{ outcome.total.toLocaleString() }} matches
+            <template v-if="outcome.total > results.length"> — keep typing to narrow down</template>
+          </div>
+        </div>
+      </div>
+
+      <!-- Game list status line -->
+      <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+        <span>
+          Source: <span class="font-medium text-gray-600 dark:text-gray-300">{{ sourceLabel }}</span>
+        </span>
+        <span>{{ gameCount.toLocaleString() }} games</span>
+        <span
+          v-if="isLoading"
+          class="inline-flex items-center gap-1 text-indigo-500 dark:text-indigo-400"
+        >
+          <span class="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500"></span>
+          Checking Discord API and mirror…
+        </span>
+        <span v-else-if="lastError" class="text-amber-600 dark:text-amber-400" :title="lastError">
+          Live refresh failed — keeping the current list
+        </span>
+      </div>
+    </div>
+
+    <!-- Two-column layout -->
+    <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
+      <SelectedGamesList
+        :games="selectedGames"
+        :selected-id="selectedId"
+        @select="selectGame"
+        @remove="removeGame"
+      />
+      <GameActionsPanel :game="selectedGame" />
+    </div>
+  </div>
 </template>
-
-<style scoped>
-@reference "../theme/style.css";
-
-.dialogStyle::backdrop {
-    @apply bg-black/70 backdrop-blur-xs;
-}
-</style>

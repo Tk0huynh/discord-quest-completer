@@ -1,6 +1,6 @@
 [package]
 name = "discord-quest-completer"
-version = "26.12.28"
+version = "26.12.30"
 description = "Desktop helper that helps Discord detect dummy game executables for quests"
 authors = ["Tk0huynh", "markterence"]
 edition = "2021"

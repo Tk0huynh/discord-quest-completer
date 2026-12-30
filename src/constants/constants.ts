@@ -6,7 +6,7 @@ export const EXECUTABLE_OS = {
     IOS: 'ios',
 } as const;
 
-export const APP_VERSION = '26.12.28';
+export const APP_VERSION = '26.12.30';
 
 // Helper to get current OS
 export function getCurrentOS(): string {

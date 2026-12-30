@@ -756,7 +756,7 @@ dependencies = [
 
 [[package]]
 name = "discord-quest-completer"
-version = "26.12.28"
+version = "26.12.30"
 dependencies = [
  "discord-sdk",
  "serde",

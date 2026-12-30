@@ -1,7 +1,7 @@
 {
   "name": "discord-quest-completer",
   "private": true,
-  "version": "26.12.28",
+  "version": "26.12.30",
   "type": "module",
   "engines": {
     "node": ">=22.12"

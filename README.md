@@ -6,11 +6,21 @@ This repository is a maintained fork of [markterence/discord-quest-completer](ht
 
 > **Disclaimer**: This tool is intended for educational purposes and personal use. Please respect Discord's Terms of Service and game publishers' rights when using this application. The creators and maintainers are not liable for any damages, account suspensions, or other consequences that may arise from using this software. Use at your own risk. This project is not affiliated with, endorsed by, or connected to Discord in any way.
 
+> **Important — the official Discord desktop app is required.** Discord only credits *Play a game* quest progress from its **official desktop app** (Stable, PTB or Canary) while that app is open and logged in on the same PC. Third-party clients such as **Legcord, Vesktop, Equibop, ArmCord, Dorion, WebCord** or the browser web app may show Rich Presence, but they do **not** count toward quests. Since v26.12.30 the app detects which client is running and warns you before starting a dummy.
+>
+> **Account risk**: since April 2026 Discord has been sending "unusual Quest activity" warnings and temporarily restricting quests (reports of 14-day limits in November 2026) to accounts that automate quests, citing its Inauthentic Engagement policy. Use this tool only if you accept that risk.
+
 ---
 
-## What's new in this fork (v26.12.28)
+## What's new in this fork (v26.12.30)
 
+- **Official Discord client check**
+  - New Rust command `detect_discord_clients` (Windows `tasklist`, Unix `ps`) recognises the official `Discord.exe` / `DiscordPTB.exe` / `DiscordCanary.exe` clients and reports known third-party clients (Legcord, Vesktop, ArmCord, Equibop, WebCord, Dorion).
+  - *Game Actions* now shows an **Official Discord: Running / Not detected** box with a *Recheck* button, polled every 10 seconds and whenever the window regains focus.
+  - Pressing **Play** without the official client open shows a clear warning dialog (*Start anyway* is still possible for advanced users).
+  - Removed the misleading "Test RPC" button from *Game Actions*; the Playground now takes your own Application ID and states clearly that Rich Presence does not advance quests.
 - **Fresh game list**
+
   - The bundled list (`public/gamelist.json`) was regenerated from Discord's detectable-applications API (25,000+ games, trimmed from ~12 MB to ~3 MB by keeping only the fields the app uses).
   - In the app, **Refresh list** tries the Discord API first, then the GitHub Pages mirror, and keeps the working list if both fail.
   - `pnpm gamelist:update` regenerates the bundled list locally.
@@ -36,13 +46,13 @@ This repository is a maintained fork of [markterence/discord-quest-completer](ht
   - Stopping uses `taskkill /F /T /PID` on Windows and process groups on Unix.
   - A `game-process-exited` event clears the UI state when a dummy is closed from its own window/tray.
 - **Cleaner codebase**
-  - Rust backend split into focused modules (`gamelist`, `executable`, `config`, `steam`, `process`, `runner`, `rpc`).
+  - Rust backend split into focused modules (`gamelist`, `executable`, `config`, `steam`, `process`, `discord_clients`, `runner`, `rpc`).
   - `HomeView.vue` split into `SelectedGamesList`, `GameActionsPanel`, `GameExecutables`, `ExecutableDialog`, `SteamDialog`, `BaseDialog`, `ConfirmDialog`, `StatusBadge` and `ToastHost`.
   - Deprecated `reqwest 0.11`, `once_cell`, `tauri-plugin-dialog`, `fuse.js` and other unused pieces removed; dependencies updated (Vite 8, Vue 3.5, Tailwind CSS 4, Tauri 2.13, TypeScript 6, Vitest 5).
 - **Better UX**
   - Status badges (Running, Steam, Manual, No executable), toasts, busy states, keyboard shortcuts and a compact status line showing the active list source and game count.
   - Dark/light theme toggle is remembered between launches.
-  - Logs (capped) and a Playground page for testing the experimental Discord RPC feature.
+  - Logs (capped) and a Playground page for inspecting running dummies and testing Rich Presence with your own Application ID (does not affect quests).
 
 ---
 
@@ -68,16 +78,30 @@ Extract the whole folder and run `discord-quest-completer.exe`. Windows 10/11 wi
 
 ## How to use
 
+0. **Install and open the official Discord desktop app** (Stable, PTB or Canary) and log in. Legcord, Vesktop, Equibop, ArmCord, Dorion, WebCord and the browser version do not count toward quests, even if they show Rich Presence.
 1. **Find a game**: type its name in the search bar and click **Add game**. The verified badge means the game is in Discord's detectable list.
 2. **Select it** in *Selected games*.
-3. **Pick an executable** under *Game Actions*:
+3. **Check the Official Discord box** at the top of *Game Actions*: it must say **Running** (green). If it says *Not detected*, the app lists which other client it found and lets you *Recheck*.
+4. **Pick an executable** under *Game Actions*:
    - Discord-registered executables for your platform are listed with a **Play** button.
-   - If nothing suitable is listed, click **Add executable** and enter the relative path of the game's `.exe` (for example `Game.exe` or `Binaries/Win64/Game.exe`). A display label is optional.
-   - If Discord only recognises the game through Steam files, click **Configure Steam library…** and fill in the Steam AppID, the install folder name and the executable name (see below).
-4. Click **Play**. The app copies the platform dummy runner under `games/<app_id>/...` (or uses the Steam folder for Steam entries) and starts it with the game's title.
-5. Open Discord → **Settings → Activity Privacy** / your profile and check that the game appears as playing. Leave the dummy running until the quest is complete.
-6. Click **Stop** (or close the dummy window/tray icon) when you are done.
-7. Click **Remove** next to a selected game to tidy the list (stop running dummies first). You can remove manual executables and Steam entries from the same panel.
+   - If nothing suitable is listed, click **Manual executable** and enter the relative path of the game's `.exe` (for example `Game.exe` or `Binaries/Win64/Game.exe`). A display label is optional.
+   - If Discord only recognises the game through Steam files, click **Steam setup (opt-in)** and fill in the Steam AppID, the install folder name and the executable name (see below).
+5. Click **Play**. The app copies the platform dummy runner under `games/<app_id>/...` (or uses the Steam folder for Steam entries) and starts it with the game's title. Without the official Discord app open, a warning dialog explains that quest progress will not count; *Start anyway* still launches the dummy.
+6. In the official Discord app, check your profile / **Quests** page: the game should appear as playing and the quest progress starts counting (it can take a minute to show up). Keep both Discord and the dummy running until the quest is complete.
+7. Click **Stop** (or close the dummy window/tray icon) when you are done.
+8. Click **Remove** next to a selected game to tidy the list (stop running dummies first). You can remove manual executables and Steam entries from the same panel.
+
+### Why isn't my quest progressing?
+
+Check these in order:
+
+1. **Official Discord app, not a third-party client.** The *Official Discord* box must be green. If you only have Legcord/Vesktop/Equibop/ArmCord/Dorion/WebCord or the browser, install the official desktop app from [discord.com/download](https://discord.com/download), open it and log in. This is the most common reason: the dummy runs, Rich Presence may even show, but quests are tracked only by Discord's own client.
+2. **The dummy is still running.** The status section in *Game Actions* should list the running executable (with PID). If the dummy window or tray icon was closed, press **Play** again.
+3. **Discord settings.** In the official app: *Settings → Activity Privacy* → enable **Share your detected activities with others**; *Settings → Registered Games* → the game must be listed and not disabled. Leave the dummy running for 30–60 seconds for the next detection scan.
+4. **Right quest type.** The dummy method works for *Play on desktop* quests. Video, stream, "join a voice channel" or "achievement in activity" quests are different; *Play on Xbox/console* variants are not supported.
+5. **Game has no executable in Discord's list.** Use **Manual executable** with the real `.exe` name/path, or **Steam setup (opt-in)** for games Discord only recognises through Steam files. Some newly promoted games only register from a real Steam library placement.
+6. **Test RPC is not a quest shortcut.** Connecting Rich Presence (Playground / the old Test RPC button) only shows an activity; it never advances quests.
+7. **Don't spam quests.** Discord has warned accounts and temporarily blocked quests for automation. Use it sparingly and at your own risk.
 
 ### Where files are stored
 
@@ -172,6 +196,7 @@ src-tauri/                  Tauri 2 Rust backend
   src/config.rs             config.json persistence for manual executables & Steam entries
   src/steam.rs              Steam library detection, ACF generation, safe create/cleanup
   src/process.rs            PID-tracked launching/stopping and exit events
+  src/discord_clients.rs    detects official Discord vs third-party clients (tasklist / ps)
   src/runner.rs, rpc.rs     experimental Discord RPC (discord-sdk)
 src-win/                    tiny native Windows dummy window/tray runner (C++ via cc)
 src-darwin/, src-linux/     macOS/Linux dummy runners
@@ -180,7 +205,7 @@ src-darwin/, src-linux/     macOS/Linux dummy runners
 ### Tests
 
 - `src/lib/*.test.ts` — search normalisation/ranking, executable collection rules, gamelist parsing (Vitest).
-- `src-tauri/src/*.rs` — `#[cfg(test)]` modules for path validation, config handling, ACF/VDF/registry parsing, Steam AppID validation and gamelist parsing (`cargo test`).
+- `src-tauri/src/*.rs` — `#[cfg(test)]` modules for path validation, config handling, ACF/VDF/registry parsing, Steam AppID validation, gamelist parsing and Discord client classification (`cargo test`).
 
 ---
 

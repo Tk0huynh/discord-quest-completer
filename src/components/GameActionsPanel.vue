@@ -3,17 +3,13 @@ import { computed, ref, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import type { Game, GameExecutable, Platform } from '@/types/types';
 import { getCurrentOS, platformLabel } from '@/constants/constants';
-import {
-  executableDisplayName,
-  executableKey,
-  ORIGIN_LABELS,
-} from '@/lib/executable-utils';
+import { executableKey, ORIGIN_LABELS } from '@/lib/executable-utils';
 import { errorMessage, isTauriRuntime } from '@/lib/runtime';
 import { addLog } from '@/composables/app-state';
 import { pushToast } from '@/composables/use-toasts';
 import { useUserConfig } from '@/composables/use-user-config';
 import { useRunningProcesses } from '@/composables/use-running-processes';
-import { useDiscordRpc } from '@/composables/use-discord-rpc';
+import { useDiscordClient } from '@/composables/use-discord-client';
 import GameExecutables from './GameExecutables.vue';
 import ExecutableDialog from './ExecutableDialog.vue';
 import SteamDialog from './SteamDialog.vue';
@@ -29,26 +25,21 @@ const currentPlatform = getCurrentOS() as Platform;
 
 const { deleteCustomExecutable, removeSteamDummy } = useUserConfig();
 const { runningList, startProcess, stopProcess } = useRunningProcesses();
-const { isConnected, isConnecting, connectRpc, disconnectRpc } = useDiscordRpc();
+const { discordStatus, isCheckingDiscord, refreshDiscordStatus } = useDiscordClient();
 
 const exeDialogOpen = ref(false);
 const editingExecutable = ref<GameExecutable | null>(null);
 const steamDialogOpen = ref(false);
 const pendingDeleteManual = ref<GameExecutable | null>(null);
 const pendingRemoveSteam = ref(false);
-const rpcConfirmOpen = ref(false);
+const discordWarningOpen = ref(false);
+const pendingPlayExecutable = ref<GameExecutable | null>(null);
 const actionBusy = ref(false);
 const startingKey = ref<string | null>(null);
 
 const gameProcesses = computed(() =>
   props.game ? runningList.value.filter((process) => process.gameId === props.game?.id) : [],
 );
-
-const rpcButtonLabel = computed(() => {
-  if (isConnecting.value) return 'Connecting to Discord RPC…';
-  if (isConnected.value) return 'Disconnect from Discord RPC';
-  return 'Test RPC (experimental)';
-});
 
 watch(
   () => props.game?.id,
@@ -58,7 +49,8 @@ watch(
     steamDialogOpen.value = false;
     pendingDeleteManual.value = null;
     pendingRemoveSteam.value = false;
-    rpcConfirmOpen.value = false;
+    discordWarningOpen.value = false;
+    pendingPlayExecutable.value = null;
   },
 );
 
@@ -72,15 +64,28 @@ function openEditManual(executable: GameExecutable) {
   exeDialogOpen.value = true;
 }
 
+/** Checks for the official Discord client first; asks before starting without it. */
 async function handlePlay(executable: GameExecutable) {
-  const game = props.game;
-  if (!game) return;
+  if (!props.game) return;
   if (!isTauriRuntime()) {
     pushToast('error', 'Launching games requires the desktop app.', 5000);
     return;
   }
-  const key = executableKey(game.id, executable);
   if (startingKey.value) return;
+
+  const status = await refreshDiscordStatus();
+  if (!status.official_running) {
+    pendingPlayExecutable.value = executable;
+    discordWarningOpen.value = true;
+    return;
+  }
+  await launchExecutable(executable);
+}
+
+async function launchExecutable(executable: GameExecutable) {
+  const game = props.game;
+  if (!game || startingKey.value) return;
+  const key = executableKey(game.id, executable);
   startingKey.value = key;
   try {
     if (executable.origin !== 'steam') {
@@ -91,8 +96,16 @@ async function handlePlay(executable: GameExecutable) {
         display_name: game.name,
       });
     }
-    await startProcess(game, executable);
-    pushToast('success', `Started ${game.name}.`, 2500);
+    const info = await startProcess(game, executable);
+    const officialRunning = discordStatus.value.official_running;
+    const pidText = info.pid ? `, PID ${info.pid}` : '';
+    if (officialRunning) {
+      pushToast('success', `Started ${game.name} (${executable.name}${pidText}). Keep Discord open while the quest counts progress.`, 5000);
+      addLog('info', `Official Discord client detected; dummy running for ${game.name}.`);
+    } else {
+      pushToast('warning', `Started ${game.name} without the official Discord app — quest progress will NOT count.`, 6500);
+      addLog('warning', `Started ${game.name} (${executable.name}${pidText}) without the official Discord client.`);
+    }
   } catch (error) {
     const message = errorMessage(error);
     addLog('error', `Could not launch ${game.name} (${executable.name}): ${message}`);
@@ -100,6 +113,18 @@ async function handlePlay(executable: GameExecutable) {
   } finally {
     startingKey.value = null;
   }
+}
+
+async function confirmPlayAnyway() {
+  const executable = pendingPlayExecutable.value;
+  discordWarningOpen.value = false;
+  pendingPlayExecutable.value = null;
+  if (executable) await launchExecutable(executable);
+}
+
+function cancelPlayAnyway() {
+  discordWarningOpen.value = false;
+  pendingPlayExecutable.value = null;
 }
 
 async function handleStop(executable: GameExecutable) {
@@ -149,23 +174,6 @@ async function confirmRemoveSteam() {
     pendingRemoveSteam.value = false;
   }
 }
-
-async function handleRpcClick() {
-  if (isConnecting.value) return;
-  if (isConnected.value) {
-    await disconnectRpc();
-    return;
-  }
-  if (!props.game) return;
-  rpcConfirmOpen.value = true;
-}
-
-async function confirmRpc() {
-  const game = props.game;
-  if (!game) return;
-  rpcConfirmOpen.value = false;
-  await connectRpc({ app_id: game.id });
-}
 </script>
 
 <template>
@@ -176,7 +184,7 @@ async function confirmRpc() {
       Select a game from the list to configure executables and launch it.
     </p>
 
-    <div v-else class="space-y-5">
+    <div v-else class="space-y-4">
       <!-- Game identity -->
       <div class="rounded-lg bg-gray-50 px-3 py-2.5 text-sm dark:bg-gray-900/60">
         <div class="flex items-center gap-1.5">
@@ -192,6 +200,53 @@ async function confirmRpc() {
           <span class="font-mono">{{ game.aliases.join(', ') }}</span>
         </div>
       </div>
+
+      <!-- Official Discord client status -->
+      <section
+        class="rounded-lg border px-3 py-2.5"
+        :class="
+          discordStatus.official_running
+            ? 'border-emerald-200 bg-emerald-50/60 dark:border-emerald-500/30 dark:bg-emerald-500/10'
+            : 'border-amber-300 bg-amber-50/70 dark:border-amber-500/40 dark:bg-amber-500/10'
+        "
+      >
+        <div class="flex items-center justify-between gap-2">
+          <StatusBadge
+            :tone="discordStatus.official_running ? 'green' : 'amber'"
+            dot
+            :pulse="discordStatus.official_running"
+          >
+            {{ discordStatus.official_running ? 'Official Discord detected' : 'Official Discord not detected' }}
+          </StatusBadge>
+          <button
+            type="button"
+            class="rounded px-2 py-0.5 text-[11px] font-medium text-gray-600 transition-colors hover:bg-white/70 disabled:cursor-not-allowed disabled:opacity-50 dark:text-gray-300 dark:hover:bg-gray-700/60"
+            :disabled="isCheckingDiscord"
+            @click="refreshDiscordStatus()"
+          >
+            {{ isCheckingDiscord ? 'Checking…' : 'Recheck' }}
+          </button>
+        </div>
+        <p
+          v-if="!discordStatus.official_running"
+          class="mt-2 text-xs leading-relaxed text-amber-800 dark:text-amber-200"
+        >
+          Play quests only count progress in the <strong>official Discord desktop app</strong> (Stable, PTB or Canary)
+          while it is open and logged in.
+          <template v-if="discordStatus.other_clients.length > 0">
+            Detected instead: <span class="font-mono">{{ discordStatus.other_clients.join(', ') }}</span>. Legcord,
+            Vesktop and browser clients can show Rich Presence, but Discord does not credit quests from them.
+          </template>
+          <template v-else> Legcord, Vesktop and browser clients do not credit quests.</template>
+        </p>
+        <p v-else class="mt-2 text-xs leading-relaxed text-emerald-800 dark:text-emerald-200">
+          Keep Discord open and logged in while the dummy runs. Progress appears on your Discord profile / Quests
+          page after a short delay.
+        </p>
+        <p v-if="discordStatus.error" class="mt-1.5 text-[11px] text-gray-500 dark:text-gray-400">
+          Detection note: {{ discordStatus.error }}
+        </p>
+      </section>
 
       <!-- Executables -->
       <section>
@@ -210,36 +265,14 @@ async function confirmRpc() {
 
       <div class="border-t border-gray-200 dark:border-gray-700"></div>
 
-      <!-- Discord RPC -->
-      <section>
-        <div class="mb-1.5 flex items-center justify-between gap-2">
-          <h3 class="text-sm font-semibold text-gray-800 dark:text-gray-100">Discord RPC (experimental)</h3>
-          <StatusBadge v-if="isConnected" tone="green" dot pulse>Connected</StatusBadge>
-          <StatusBadge v-else-if="isConnecting" tone="amber" dot pulse>Connecting…</StatusBadge>
-          <StatusBadge v-else tone="gray">Disconnected</StatusBadge>
-        </div>
-        <p class="mb-2 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-          Sends an activity directly through Discord RPC using this game's real App ID. Useful when detection
-          still fails, but it is experimental.
-        </p>
-        <button
-          type="button"
-          class="w-full rounded-lg bg-gray-600 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-60"
-          :disabled="isConnecting"
-          @click="handleRpcClick"
-        >
-          {{ rpcButtonLabel }}
-        </button>
-      </section>
-
-      <div class="border-t border-gray-200 dark:border-gray-700"></div>
-
       <!-- Status -->
       <section>
         <h3 class="mb-1.5 text-sm font-semibold text-gray-800 dark:text-gray-100">Status</h3>
-        <p class="mb-2 text-xs text-gray-500 dark:text-gray-400">
-          Check Discord to see if it shows you as playing the game. A dummy process must stay running while
-          the quest counts progress.
+        <p class="mb-2 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+          The dummy process must stay running while the quest counts progress. If Discord does not show you as
+          playing, check <span class="font-medium">Activity Privacy</span> and
+          <span class="font-medium">Registered Games</span> in Discord. Discord may warn or limit quests for
+          automation tools — use at your own risk.
         </p>
         <div v-if="gameProcesses.length === 0" class="text-sm text-gray-500 dark:text-gray-400">
           Not playing this game.
@@ -278,6 +311,30 @@ async function confirmRpc() {
     />
 
     <ConfirmDialog
+      :open="discordWarningOpen"
+      title="Official Discord app not detected"
+      confirm-label="Start anyway"
+      cancel-label="Cancel"
+      danger
+      @close="cancelPlayAnyway"
+      @confirm="confirmPlayAnyway"
+    >
+      <p>
+        The dummy for <span class="font-medium">{{ game?.name }}</span> can still start, but
+        <strong>quest progress will not count</strong> without the official Discord desktop app (Stable, PTB or
+        Canary) open and logged in.
+      </p>
+      <p v-if="discordStatus.other_clients.length > 0">
+        Detected instead: <span class="font-mono">{{ discordStatus.other_clients.join(', ') }}</span>. These clients
+        can show Rich Presence, but Discord does not credit play quests from them.
+      </p>
+      <p class="text-xs text-gray-500 dark:text-gray-400">
+        Install or open the official Discord app, log in, then press Play again. Starting anyway is only useful for
+        testing the dummy process.
+      </p>
+    </ConfirmDialog>
+
+    <ConfirmDialog
       :open="Boolean(pendingDeleteManual)"
       title="Remove manual executable"
       confirm-label="Remove"
@@ -313,20 +370,6 @@ async function confirmRpc() {
         Real game files are never touched. If the folder contains anything else (for example a real game), it is
         kept and reported as a warning.
       </p>
-    </ConfirmDialog>
-
-    <ConfirmDialog
-      :open="rpcConfirmOpen"
-      title="Test Discord RPC?"
-      confirm-label="Accept risk & connect"
-      danger
-      @close="rpcConfirmOpen = false"
-      @confirm="confirmRpc"
-    >
-      <p>
-        This sends an activity using the game's real App ID rather than letting Discord detect a running game/application.
-      </p>
-      <p>It works, but it may flag your account as suspicious for self-botting. Use it at your own risk.</p>
     </ConfirmDialog>
   </div>
 </template>

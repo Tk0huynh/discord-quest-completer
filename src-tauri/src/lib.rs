@@ -1,4 +1,5 @@
 mod config;
+mod discord_clients;
 mod executable;
 mod gamelist;
 mod process;
@@ -110,6 +111,7 @@ pub fn run() {
             steam::remove_steam_dummy,
             process::start_game_process,
             process::stop_game_process,
+            discord_clients::detect_discord_clients,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

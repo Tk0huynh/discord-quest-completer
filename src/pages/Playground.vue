@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue';
 import { useGlobalState } from '@/composables/app-state';
 import { useDiscordRpc } from '@/composables/use-discord-rpc';
 import { useRunningProcesses } from '@/composables/use-running-processes';
@@ -8,6 +9,20 @@ const { logs, clearLogs } = useGlobalState();
 const { isConnected, isConnecting, connectRpc, disconnectRpc } = useDiscordRpc();
 const { runningList } = useRunningProcesses();
 
+const rpcAppId = ref('');
+const rpcDetails = ref('');
+const rpcState = ref('');
+const rpcKind = ref(0);
+
+const rpcKinds = [
+  { value: 0, label: 'Playing' },
+  { value: 3, label: 'Watching' },
+  { value: 2, label: 'Listening' },
+  { value: 5, label: 'Competing' },
+];
+
+const isValidAppId = computed(() => /^\d{5,20}$/.test(rpcAppId.value.trim()));
+
 const logTypeClasses: Record<string, string> = {
   info: 'text-blue-400',
   error: 'text-red-400',
@@ -15,32 +30,19 @@ const logTypeClasses: Record<string, string> = {
   debug: 'text-green-400',
 };
 
-function createAgoTimestamp(input: string): number {
-  const parts = input.split(' ');
-  let hours = 0;
-  let minutes = 0;
-  for (const part of parts) {
-    if (part.includes('h')) hours = parseInt(part, 10);
-    else if (part.includes('m')) minutes = parseInt(part, 10);
-  }
-  const date = new Date();
-  date.setHours(date.getHours() - hours);
-  date.setMinutes(date.getMinutes() - minutes);
-  return Math.floor(date.getTime() / 1000);
-}
-
-async function discordTest() {
+async function toggleRpc() {
   if (isConnected.value || isConnecting.value) {
     await disconnectRpc();
     return;
   }
-  await connectRpc({
-    app_id: '1361728268088381706',
-    details: 'Jhabol',
-    state: '/jhabol',
-    activity_kind: 3, // Watching
-    timestamp: createAgoTimestamp('1h 30m'),
-  });
+  if (!isValidAppId.value) return;
+  const activity: Record<string, unknown> = {
+    app_id: rpcAppId.value.trim(),
+    activity_kind: rpcKind.value,
+  };
+  if (rpcDetails.value.trim()) activity.details = rpcDetails.value.trim();
+  if (rpcState.value.trim()) activity.state = rpcState.value.trim();
+  await connectRpc(activity);
 }
 </script>
 
@@ -49,26 +51,77 @@ async function discordTest() {
     <div>
       <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Playground</h1>
       <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-        Diagnostics: test the experimental Discord RPC bridge and inspect app logs. Dummy launches happen on
-        the Home tab.
+        Diagnostics: preview Discord Rich Presence with your own App ID and inspect app logs. Dummy launches and
+        quest completion happen on the Home tab.
       </p>
     </div>
 
-    <div class="flex flex-wrap items-center gap-3 rounded-lg bg-white p-4 shadow dark:bg-gray-800">
-      <button
-        type="button"
-        class="rounded-lg bg-blue-500 px-4 py-2 font-medium text-white transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-60"
-        :disabled="isConnecting"
-        @click="discordTest"
-      >
-        {{ isConnected ? 'Disconnect test RPC' : isConnecting ? 'Connecting…' : 'Test Discord RPC' }}
-      </button>
-      <StatusBadge v-if="isConnected" tone="green" dot pulse>Connected</StatusBadge>
-      <StatusBadge v-else-if="isConnecting" tone="amber" dot pulse>Connecting…</StatusBadge>
-      <StatusBadge v-else tone="gray">Disconnected</StatusBadge>
-      <span class="text-xs text-gray-500 dark:text-gray-400">
-        Sends a sample “Watching” activity using test App ID 1361728268088381706.
-      </span>
+    <div class="space-y-3 rounded-lg bg-white p-4 shadow dark:bg-gray-800">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-sm font-semibold text-gray-800 dark:text-gray-100">Rich Presence test (does not count for quests)</h2>
+        <StatusBadge v-if="isConnected" tone="green" dot pulse>Connected</StatusBadge>
+        <StatusBadge v-else-if="isConnecting" tone="amber" dot pulse>Connecting…</StatusBadge>
+        <StatusBadge v-else tone="gray">Disconnected</StatusBadge>
+      </div>
+      <p class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+        Sends a Rich Presence activity through Discord's local RPC. This is only a preview tool: it
+        <strong>never advances quests</strong> and requires a Discord client with RPC enabled. Use an App ID you own or
+        have permission to use.
+      </p>
+      <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+          Application ID
+          <input
+            v-model="rpcAppId"
+            type="text"
+            inputmode="numeric"
+            placeholder="e.g. 1234567890123456789"
+            class="rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-sm text-gray-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
+          />
+        </label>
+        <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+          Activity type
+          <select
+            v-model.number="rpcKind"
+            class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
+          >
+            <option v-for="kind in rpcKinds" :key="kind.value" :value="kind.value">{{ kind.label }}</option>
+          </select>
+        </label>
+        <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+          Details (optional)
+          <input
+            v-model="rpcDetails"
+            type="text"
+            maxlength="128"
+            placeholder="Shown on the first line"
+            class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
+          />
+        </label>
+        <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+          State (optional)
+          <input
+            v-model="rpcState"
+            type="text"
+            maxlength="128"
+            placeholder="Shown on the second line"
+            class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
+          />
+        </label>
+      </div>
+      <div class="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          class="rounded-lg bg-blue-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-60"
+          :disabled="isConnecting || (!isConnected && !isValidAppId)"
+          @click="toggleRpc"
+        >
+          {{ isConnected ? 'Disconnect RPC' : isConnecting ? 'Connecting…' : 'Connect Rich Presence' }}
+        </button>
+        <span v-if="!isConnected && !isValidAppId" class="text-xs text-gray-500 dark:text-gray-400">
+          Enter a numeric Application ID to connect.
+        </span>
+      </div>
     </div>
 
     <div class="rounded-lg bg-white p-4 shadow dark:bg-gray-800">

@@ -79,6 +79,13 @@ export interface RunningProcessInfo {
   startedAt: number;
 }
 
+/** Result of `detect_discord_clients` in the Rust backend. */
+export interface DiscordClientStatus {
+  official_running: boolean;
+  other_clients: string[];
+  error: string | null;
+}
+
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
 
 export interface Toast {

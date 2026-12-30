@@ -1,4 +1,7 @@
 import { ref, shallowRef } from 'vue';
+import type { Toast, ToastType } from '@/types';
+
+// ---- Pages & logs ---------------------------------------------------------
 
 export const Pages = {
   HOME: 'home',
@@ -38,6 +41,83 @@ export function clearLogs() {
   logs.value = [];
 }
 
+// ---- Toasts ---------------------------------------------------------------
+
+const MAX_TOASTS = 5;
+const toasts = ref<Toast[]>([]);
+let nextToastId = 1;
+
+export function dismissToast(id: number) {
+  toasts.value = toasts.value.filter((toast) => toast.id !== id);
+}
+
+export function pushToast(type: ToastType, message: string, duration = 4500) {
+  const id = nextToastId++;
+  const next = [...toasts.value, { id, type, message }];
+  toasts.value = next.length > MAX_TOASTS ? next.slice(next.length - MAX_TOASTS) : next;
+  if (duration > 0) {
+    setTimeout(() => dismissToast(id), duration);
+  }
+  return id;
+}
+
+// ---- Theme ----------------------------------------------------------------
+
+export type ThemePreference = 'light' | 'dark' | 'system';
+
+const THEME_STORAGE_KEY = 'dqc-theme';
+const themePreference = ref<ThemePreference>('system');
+const isDark = ref(false);
+let themeInitialized = false;
+
+function resolveDark(pref: ThemePreference): boolean {
+  if (pref === 'dark') return true;
+  if (pref === 'light') return false;
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+}
+
+function applyTheme() {
+  isDark.value = resolveDark(themePreference.value);
+  document.documentElement.classList.toggle('dark', isDark.value);
+}
+
+export function initTheme() {
+  if (themeInitialized || typeof window === 'undefined') return;
+  themeInitialized = true;
+  try {
+    const stored = localStorage.getItem(THEME_STORAGE_KEY);
+    if (stored === 'light' || stored === 'dark' || stored === 'system') {
+      themePreference.value = stored;
+    }
+  } catch {
+    // localStorage may be unavailable; fall back to system preference.
+  }
+  applyTheme();
+  window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    if (themePreference.value === 'system') applyTheme();
+  });
+}
+
+export function toggleTheme() {
+  themePreference.value = isDark.value ? 'light' : 'dark';
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, themePreference.value);
+  } catch {
+    // ignore persistence errors
+  }
+  applyTheme();
+}
+
+// ---- Public accessors -----------------------------------------------------
+
 export function useGlobalState() {
   return { page, setPage, logs, addLog, clearLogs };
+}
+
+export function useToasts() {
+  return { toasts, pushToast, dismissToast };
+}
+
+export function useTheme() {
+  return { preference: themePreference, isDark, toggleTheme, initTheme };
 }

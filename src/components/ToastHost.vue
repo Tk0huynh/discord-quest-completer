@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { useToasts } from '@/composables/use-toasts';
-import type { ToastType } from '@/types/types';
+import { useToasts } from '@/composables/app-state';
+import type { ToastType } from '@/types';
 
 const { toasts, dismissToast } = useToasts();
 

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import type { Game, GameExecutable, Platform } from '@/types/types';
-import BaseDialog from './BaseDialog.vue';
+import type { Game, GameExecutable, Platform } from '@/types';
+import AppDialog from './AppDialog.vue';
 import { suggestExeName, unifySlashes, validateRelativeExecutable } from '@/lib/executable-utils';
 import { useUserConfig } from '@/composables/use-user-config';
-import { pushToast } from '@/composables/use-toasts';
-import { errorMessage } from '@/lib/runtime';
+import { pushToast } from '@/composables/app-state';
+import { errorMessage } from '@/lib/platform';
 import { addLog } from '@/composables/app-state';
 
 const props = defineProps<{
@@ -77,7 +77,7 @@ async function submit() {
 </script>
 
 <template>
-  <BaseDialog :open="open" :title="title" max-width="max-w-lg" @close="emit('close')">
+  <AppDialog :open="open" :title="title" max-width="max-w-lg" @close="emit('close')">
     <form class="space-y-4" @submit.prevent="submit">
       <div v-if="game" class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-500 dark:bg-gray-900/60 dark:text-gray-400">
         Game: <span class="font-medium text-gray-700 dark:text-gray-200">{{ game.name }}</span>
@@ -148,5 +148,5 @@ async function submit() {
         {{ saving ? 'Saving…' : isEditing ? 'Save changes' : 'Add executable' }}
       </button>
     </template>
-  </BaseDialog>
+  </AppDialog>
 </template>

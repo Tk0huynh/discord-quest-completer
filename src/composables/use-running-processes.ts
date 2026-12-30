@@ -1,11 +1,11 @@
 import { computed, ref } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import type { Game, GameExecutable, RunningProcessInfo } from '@/types/types';
+import type { Game, GameExecutable, RunningProcessInfo } from '@/types';
 import { executableKey } from '@/lib/executable-utils';
-import { errorMessage, isTauriRuntime } from '@/lib/runtime';
+import { errorMessage, isTauriRuntime } from '@/lib/platform';
 import { addLog } from './app-state';
-import { pushToast } from './use-toasts';
+import { pushToast } from './app-state';
 
 const running = ref<Record<string, RunningProcessInfo>>({});
 let listening = false;

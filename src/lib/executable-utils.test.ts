@@ -8,7 +8,7 @@ import {
   suggestInstallDir,
   validateRelativeExecutable,
 } from './executable-utils';
-import type { AppConfig, Game, SteamEntryInfo } from '@/types/types';
+import type { AppConfig, Game, SteamEntryInfo } from '@/types';
 
 function exe(name: string, os: string, extra: Record<string, unknown> = {}) {
   return { is_launcher: false, name, os, origin: 'discord' as const, ...extra };

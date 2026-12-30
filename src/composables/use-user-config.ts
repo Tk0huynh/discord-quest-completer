@@ -7,8 +7,8 @@ import type {
   RemoveSteamEntryResult,
   SteamEntryInfo,
   SteamLibrary,
-} from '@/types/types';
-import { errorMessage } from '@/lib/runtime';
+} from '@/types';
+import { errorMessage } from '@/lib/platform';
 
 function emptyConfig(): AppConfig {
   return { custom_executables: {}, steam_entries: [], steam_library: null };

@@ -1,9 +1,7 @@
-use crate::config::{
-    find_steam_entry, load_app_config, save_app_config, AppConfig, SteamEntry,
-};
 use crate::executable::{
-    create_dummy_executable, is_app_bundle, normalize_relative_executable,
-    resolve_runner_template, split_relative_executable, validate_app_id, validate_folder_name,
+    create_dummy_executable, find_steam_entry, is_app_bundle, load_app_config,
+    normalize_relative_executable, resolve_runner_template, save_app_config,
+    split_relative_executable, validate_app_id, validate_folder_name, AppConfig, SteamEntry,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;

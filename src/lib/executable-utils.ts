@@ -4,7 +4,7 @@ import type {
   GameExecutable,
   Platform,
   SteamEntryInfo,
-} from '@/types/types';
+} from '@/types';
 
 const INVALID_PATH_CHARS = /[<>:"|?*]/;
 const RESERVED_WINDOWS_NAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;

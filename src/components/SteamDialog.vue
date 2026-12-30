@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import type { Game, Platform, SteamEntryInfo, SteamLibrary } from '@/types/types';
-import BaseDialog from './BaseDialog.vue';
+import type { Game, Platform, SteamEntryInfo, SteamLibrary } from '@/types';
+import AppDialog from './AppDialog.vue';
 import {
   suggestExeName,
   suggestInstallDir,
@@ -9,8 +9,8 @@ import {
   validateRelativeExecutable,
 } from '@/lib/executable-utils';
 import { useUserConfig } from '@/composables/use-user-config';
-import { pushToast } from '@/composables/use-toasts';
-import { errorMessage } from '@/lib/runtime';
+import { pushToast } from '@/composables/app-state';
+import { errorMessage } from '@/lib/platform';
 import { addLog } from '@/composables/app-state';
 
 const props = defineProps<{
@@ -197,7 +197,7 @@ async function submit() {
 </script>
 
 <template>
-  <BaseDialog :open="open" title="Steam setup (opt-in)" max-width="max-w-xl" @close="emit('close')">
+  <AppDialog :open="open" title="Steam setup (opt-in)" max-width="max-w-xl" @close="emit('close')">
     <div v-if="existingEntry" class="space-y-3">
       <p
         class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200"
@@ -400,5 +400,5 @@ async function submit() {
         {{ busy ? 'Creating…' : 'Create Steam dummy' }}
       </button>
     </template>
-  </BaseDialog>
+  </AppDialog>
 </template>

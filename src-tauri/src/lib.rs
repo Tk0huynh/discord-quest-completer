@@ -1,10 +1,7 @@
-mod config;
-mod discord_clients;
 mod executable;
 mod gamelist;
 mod process;
 mod rpc;
-mod runner;
 mod steam;
 
 use std::sync::{Mutex, OnceLock};
@@ -35,7 +32,7 @@ fn create_fake_game(
 
 #[tauri::command(rename_all = "snake_case")]
 async fn connect_to_discord_rpc_3(handle: AppHandle, activity_json: String) {
-    let activity = match runner::parse_activity_json(&activity_json) {
+    let activity = match rpc::parse_activity_json(&activity_json) {
         Ok(activity) => activity,
         Err(error) => {
             let _ = handle.emit(
@@ -59,7 +56,7 @@ async fn connect_to_discord_rpc_3(handle: AppHandle, activity_json: String) {
 
     let app = handle.clone();
     tauri::async_runtime::spawn(async move {
-        match runner::set_activity(activity_json).await {
+        match rpc::set_activity(activity_json).await {
             Ok(client) => {
                 if let Some(old_client) = take_client() {
                     old_client.discord.disconnect().await;
@@ -102,16 +99,16 @@ pub fn run() {
             disconnect_from_discord_rpc,
             gamelist::fetch_gamelist_from_discord,
             gamelist::fetch_gamelist_from_mirror,
-            config::get_app_config,
-            config::save_custom_executable,
-            config::delete_custom_executable,
+            executable::get_app_config,
+            executable::save_custom_executable,
+            executable::delete_custom_executable,
             steam::detect_steam_libraries,
             steam::remember_steam_library,
             steam::create_steam_dummy,
             steam::remove_steam_dummy,
             process::start_game_process,
             process::stop_game_process,
-            discord_clients::detect_discord_clients,
+            process::detect_discord_clients,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

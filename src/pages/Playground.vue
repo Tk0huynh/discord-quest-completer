@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useGlobalState } from '@/composables/app-state';
-import { useDiscordRpc } from '@/composables/use-discord-rpc';
+import { useDiscordRpc } from '@/composables/use-discord';
 import { useRunningProcesses } from '@/composables/use-running-processes';
 import StatusBadge from '@/components/StatusBadge.vue';
 

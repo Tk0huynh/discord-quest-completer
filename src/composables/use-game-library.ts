@@ -1,10 +1,10 @@
 import { computed, ref, shallowRef } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
-import type { Game, GameListSource } from '@/types/types';
+import type { Game, GameListSource } from '@/types';
 import { fromBackendGames, normalizeGameList } from '@/lib/gamelist';
-import { errorMessage } from '@/lib/runtime';
+import { errorMessage } from '@/lib/platform';
 import { addLog } from './app-state';
-import { pushToast } from './use-toasts';
+import { pushToast } from './app-state';
 
 export const GAME_LIST_SOURCE_LABELS: Record<GameListSource, string> = {
   discord: 'Discord API',

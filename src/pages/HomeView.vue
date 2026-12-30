@@ -1,18 +1,16 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue';
 import { onClickOutside, refDebounced } from '@vueuse/core';
-import type { Game, Platform } from '@/types/types';
-import { getCurrentOS, platformLabel } from '@/constants/constants';
-import { createSearchIndex, searchIndex } from '@/lib/search';
-import { errorMessage } from '@/lib/runtime';
-import { addLog } from '@/composables/app-state';
-import { pushToast } from '@/composables/use-toasts';
+import type { Game, Platform } from '@/types';
+import { errorMessage, getCurrentOS, platformLabel } from '@/lib/platform';
+import { createSearchIndex, searchIndex } from '@/lib/gamelist';
+import { collectExecutables } from '@/lib/executable-utils';
+import { addLog, pushToast } from '@/composables/app-state';
 import { useGameLibrary } from '@/composables/use-game-library';
 import { useUserConfig } from '@/composables/use-user-config';
 import { useRunningProcesses } from '@/composables/use-running-processes';
-import SelectedGamesList from '@/components/SelectedGamesList.vue';
+import AppIcon from '@/components/AppIcon.vue';
 import GameActionsPanel from '@/components/GameActionsPanel.vue';
-import IconVerified from '@/components/IconVerified.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 
 const currentPlatform = getCurrentOS() as Platform;
@@ -26,7 +24,7 @@ const {
   initializeGameLibrary,
   refreshGameList,
 } = useGameLibrary();
-const { loadConfig } = useUserConfig();
+const { config, loadConfig } = useUserConfig();
 const { runningList } = useRunningProcesses();
 
 const searchContainerRef = useTemplateRef<HTMLElement>('searchContainerRef');
@@ -55,6 +53,7 @@ const selectedGame = computed(
   () => selectedGames.value.find((game) => game.id === selectedId.value) ?? null,
 );
 const selectedIds = computed(() => new Set(selectedGames.value.map((game) => game.id)));
+const runningGameIds = computed(() => new Set(runningList.value.map((process) => process.gameId)));
 
 function platformExeCount(game: Game): number {
   return game.executables.filter((exe) => exe.os === currentPlatform).length;
@@ -79,7 +78,7 @@ function addGame(game: Game) {
 }
 
 function removeGame(game: Game) {
-  if (runningList.value.some((process) => process.gameId === game.id)) {
+  if (runningGameIds.value.has(game.id)) {
     pushToast('warning', `Stop ${game.name} before removing it from the list.`);
     return;
   }
@@ -87,6 +86,22 @@ function removeGame(game: Game) {
   if (selectedId.value === game.id) {
     selectedId.value = selectedGames.value[0]?.id ?? null;
   }
+}
+
+// ---- Selected-list badges -------------------------------------------------
+function hasSteam(game: Game): boolean {
+  return config.value.steam_entries.some((entry) => entry.app_id === game.id);
+}
+
+function manualCount(game: Game): number {
+  return (config.value.custom_executables[game.id] ?? []).filter(
+    (entry) => entry.os === currentPlatform,
+  ).length;
+}
+
+function needsSetup(game: Game): boolean {
+  if (hasSteam(game) || manualCount(game) > 0) return false;
+  return collectExecutables(game, config.value, currentPlatform).primary.length === 0;
 }
 
 async function handleRefresh() {
@@ -137,8 +152,9 @@ onBeforeUnmount(() => {
     <div class="mb-5">
       <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Quest handler</h1>
       <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-        Pick a Discord-verified game, start its dummy executable, and keep it running while Discord counts
-        quest progress. Use the Playground tab to watch logs.
+        Pick a Discord-verified game, start its dummy executable, and keep it running with the
+        <strong>official Discord desktop app</strong> open while quest progress counts. Use the Playground tab to
+        watch logs.
       </p>
     </div>
 
@@ -212,8 +228,9 @@ onBeforeUnmount(() => {
                 <div class="min-w-0">
                   <div class="flex items-center gap-1.5">
                     <span class="truncate font-medium text-gray-800 dark:text-white">{{ game.name }}</span>
-                    <IconVerified
+                    <AppIcon
                       v-if="platformExeCount(game) > 0"
+                      name="verified"
                       class="h-3.5 w-3.5 shrink-0 text-indigo-500 dark:text-indigo-400"
                     />
                     <StatusBadge v-else tone="amber">No {{ platformLabel(currentPlatform) }} exe</StatusBadge>
@@ -275,12 +292,66 @@ onBeforeUnmount(() => {
 
     <!-- Two-column layout -->
     <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
-      <SelectedGamesList
-        :games="selectedGames"
-        :selected-id="selectedId"
-        @select="selectGame"
-        @remove="removeGame"
-      />
+      <!-- Selected games -->
+      <div class="self-start rounded-lg bg-white p-4 shadow dark:bg-gray-800">
+        <div class="mb-3 flex items-center justify-between gap-2">
+          <h2 class="text-lg font-bold text-gray-900 dark:text-white">Selected games</h2>
+          <span class="text-xs text-gray-500 dark:text-gray-400">
+            {{ selectedGames.length }} {{ selectedGames.length === 1 ? 'game' : 'games' }}
+          </span>
+        </div>
+
+        <div
+          v-if="selectedGames.length === 0"
+          class="rounded-lg border border-dashed border-gray-300 py-10 text-center text-sm text-gray-500 dark:border-gray-600 dark:text-gray-400"
+        >
+          No games selected yet.<br />
+          Search above and add a game to get started.
+        </div>
+
+        <ul v-else class="space-y-2">
+          <li v-for="game in selectedGames" :key="game.id">
+            <div
+              role="button"
+              tabindex="0"
+              class="cursor-pointer rounded-lg border p-3 transition-all duration-150 ease-in-out"
+              :class="
+                selectedId === game.id
+                  ? 'border-indigo-400 bg-indigo-50/50 ring-1 ring-indigo-400/40 dark:border-indigo-500/60 dark:bg-indigo-500/10'
+                  : 'border-gray-200 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-700/40'
+              "
+              @click="selectGame(game)"
+              @keydown.enter.prevent="selectGame(game)"
+              @keydown.space.prevent="selectGame(game)"
+            >
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="truncate font-medium text-gray-800 dark:text-white">{{ game.name }}</span>
+                    <AppIcon name="verified" class="h-4 w-4 shrink-0 text-indigo-500 dark:text-indigo-400" />
+                  </div>
+                  <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    <StatusBadge v-if="runningGameIds.has(game.id)" tone="green" dot pulse>Running</StatusBadge>
+                    <StatusBadge v-if="hasSteam(game)" tone="indigo">Steam</StatusBadge>
+                    <StatusBadge v-if="manualCount(game) > 0" tone="blue">Manual</StatusBadge>
+                    <StatusBadge v-if="needsSetup(game)" tone="amber">No executable</StatusBadge>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="shrink-0 rounded px-1.5 py-0.5 text-xs text-red-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-red-500/10"
+                  :disabled="runningGameIds.has(game.id)"
+                  :title="runningGameIds.has(game.id) ? 'Stop the game before removing it' : 'Remove from list'"
+                  @click.stop="removeGame(game)"
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          </li>
+        </ul>
+      </div>
+
       <GameActionsPanel :game="selectedGame" />
     </div>
   </div>

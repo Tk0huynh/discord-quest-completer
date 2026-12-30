@@ -35,7 +35,13 @@ const isMac = isMacOS();
 
 const { config, deleteCustomExecutable, removeSteamDummy } = useUserConfig();
 const { runningList, startProcess, stopProcess, isRunning } = useRunningProcesses();
-const { discordStatus, isCheckingDiscord, refreshDiscordStatus } = useDiscordClient();
+const {
+  discordStatus,
+  isCheckingDiscord,
+  isOpeningOfficialDiscord,
+  refreshDiscordStatus,
+  openOfficialDiscord,
+} = useDiscordClient();
 
 const exeDialogOpen = ref(false);
 const editingExecutable = ref<GameExecutable | null>(null);
@@ -287,6 +293,20 @@ async function confirmRemoveSteam() {
           Keep Discord open and logged in while the dummy runs. Progress appears on your Discord profile / Quests
           page after a short delay.
         </p>
+        <div v-if="!discordStatus.official_running" class="mt-2.5 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            class="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+            :disabled="isOpeningOfficialDiscord"
+            @click="openOfficialDiscord()"
+          >
+            {{ isOpeningOfficialDiscord ? 'Opening…' : 'Open official Discord' }}
+          </button>
+          <span class="text-[11px] leading-snug text-amber-700/90 dark:text-amber-300/90">
+            Starts the official app if installed, otherwise opens discord.com/download. It can run alongside Legcord
+            or Vesktop.
+          </span>
+        </div>
         <p v-if="discordStatus.error" class="mt-1.5 text-[11px] text-gray-500 dark:text-gray-400">
           Detection note: {{ discordStatus.error }}
         </p>
@@ -525,9 +545,22 @@ async function confirmRemoveSteam() {
           Detected instead: <span class="font-mono">{{ discordStatus.other_clients.join(', ') }}</span>. These clients
           can show Rich Presence, but Discord does not credit play quests from them.
         </p>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            class="rounded-lg border border-indigo-300 px-3 py-1.5 text-xs font-medium text-indigo-700 transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-indigo-500/50 dark:text-indigo-300 dark:hover:bg-indigo-500/10"
+            :disabled="isOpeningOfficialDiscord"
+            @click="openOfficialDiscord()"
+          >
+            {{ isOpeningOfficialDiscord ? 'Opening…' : 'Open official Discord' }}
+          </button>
+          <span class="text-[11px] text-gray-500 dark:text-gray-400">
+            Opens the app if installed, otherwise the download page.
+          </span>
+        </div>
         <p class="text-xs text-gray-500 dark:text-gray-400">
-          Install or open the official Discord app, log in, then press Play again. Starting anyway is only useful for
-          testing the dummy process.
+          Log in to the official Discord app, keep it open (it can run next to Legcord/Vesktop), then press Play
+          again. Starting anyway is only useful for testing the dummy process.
         </p>
       </div>
     </AppDialog>

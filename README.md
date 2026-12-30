@@ -17,6 +17,7 @@ This repository is a maintained fork of [markterence/discord-quest-completer](ht
 - **Official Discord client check**
   - New Rust command `detect_discord_clients` (Windows `tasklist`, Unix `ps`) recognises the official `Discord.exe` / `DiscordPTB.exe` / `DiscordCanary.exe` clients and reports known third-party clients (Legcord, Vesktop, ArmCord, Equibop, WebCord, Dorion).
   - *Game Actions* now shows an **Official Discord: Running / Not detected** box with a *Recheck* button, polled every 10 seconds and whenever the window regains focus.
+  - An **Open official Discord** button (`open_official_discord` command) launches an installed official client (Stable/PTB/Canary) or opens [discord.com/download](https://discord.com/download) when it is missing. The official app can run next to Legcord/Vesktop.
   - Pressing **Play** without the official client open shows a clear warning dialog (*Start anyway* is still possible for advanced users).
   - Removed the misleading "Test RPC" button from *Game Actions*; the Playground now takes your own Application ID and states clearly that Rich Presence does not advance quests.
 - **Fresh game list**
@@ -78,10 +79,10 @@ Extract the whole folder and run `discord-quest-completer.exe`. Windows 10/11 wi
 
 ## How to use
 
-0. **Install and open the official Discord desktop app** (Stable, PTB or Canary) and log in. Legcord, Vesktop, Equibop, ArmCord, Dorion, WebCord and the browser version do not count toward quests, even if they show Rich Presence.
+0. **Install and open the official Discord desktop app** (Stable, PTB or Canary) and log in. Legcord, Vesktop, Equibop, ArmCord, Dorion, WebCord and the browser version do not count toward quests, even if they show Rich Presence. If you don't have it yet, press **Open official Discord** in *Game Actions*: it starts the installed app or opens discord.com/download.
 1. **Find a game**: type its name in the search bar and click **Add game**. The verified badge means the game is in Discord's detectable list.
 2. **Select it** in *Selected games*.
-3. **Check the Official Discord box** at the top of *Game Actions*: it must say **Running** (green). If it says *Not detected*, the app lists which other client it found and lets you *Recheck*.
+3. **Check the Official Discord box** at the top of *Game Actions*: it must say **Running** (green). If it says *Not detected*, press **Open official Discord** (launches the app or its download page), log in, then *Recheck*.
 4. **Pick an executable** under *Game Actions*:
    - Discord-registered executables for your platform are listed with a **Play** button.
    - If nothing suitable is listed, click **Manual executable** and enter the relative path of the game's `.exe` (for example `Game.exe` or `Binaries/Win64/Game.exe`). A display label is optional.
@@ -95,7 +96,7 @@ Extract the whole folder and run `discord-quest-completer.exe`. Windows 10/11 wi
 
 Check these in order:
 
-1. **Official Discord app, not a third-party client.** The *Official Discord* box must be green. If you only have Legcord/Vesktop/Equibop/ArmCord/Dorion/WebCord or the browser, install the official desktop app from [discord.com/download](https://discord.com/download), open it and log in. This is the most common reason: the dummy runs, Rich Presence may even show, but quests are tracked only by Discord's own client.
+1. **Official Discord app, not a third-party client.** The *Official Discord* box must be green. If you only have Legcord/Vesktop/Equibop/ArmCord/Dorion/WebCord or the browser, press **Open official Discord** inside the app (or install from [discord.com/download](https://discord.com/download)), then log in. This is the most common reason: the dummy runs, Rich Presence may even show, but quests are tracked only by Discord's own client.
 2. **The dummy is still running.** The status section in *Game Actions* should list the running executable (with PID). If the dummy window or tray icon was closed, press **Play** again.
 3. **Discord settings.** In the official app: *Settings → Activity Privacy* → enable **Share your detected activities with others**; *Settings → Registered Games* → the game must be listed and not disabled. Leave the dummy running for 30–60 seconds for the next detection scan.
 4. **Right quest type.** The dummy method works for *Play on desktop* quests. Video, stream, "join a voice channel" or "achievement in activity" quests are different; *Play on Xbox/console* variants are not supported.

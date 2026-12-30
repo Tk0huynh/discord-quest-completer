@@ -109,6 +109,7 @@ pub fn run() {
             process::start_game_process,
             process::stop_game_process,
             process::detect_discord_clients,
+            process::open_official_discord,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

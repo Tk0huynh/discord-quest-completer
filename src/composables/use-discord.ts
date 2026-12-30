@@ -15,8 +15,11 @@ const EMPTY_STATUS: DiscordClientStatus = {
 
 const status = ref<DiscordClientStatus>(EMPTY_STATUS);
 const isChecking = ref(false);
+const isOpeningOfficial = ref(false);
 let clientWatcherInitialized = false;
 let statusInflight: Promise<DiscordClientStatus> | null = null;
+
+export type OpenOfficialDiscordResult = 'running' | 'launched' | 'download';
 
 async function doRefreshStatus(): Promise<DiscordClientStatus> {
   if (!isTauriRuntime()) {
@@ -75,6 +78,53 @@ function initDiscordClientWatcher(): void {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) void refreshDiscordStatus();
   });
+}
+
+/**
+ * Opens the official Discord app when it is installed, or the official
+ * download page otherwise. Third-party clients cannot receive quest credit,
+ * so this is the one-click way to get a compatible client running.
+ */
+async function openOfficialDiscord(): Promise<OpenOfficialDiscordResult | null> {
+  if (!isTauriRuntime()) {
+    pushToast('error', 'Opening Discord requires the desktop app.', 5000);
+    return null;
+  }
+  if (isOpeningOfficial.value) return null;
+  isOpeningOfficial.value = true;
+  try {
+    const result = await invoke<OpenOfficialDiscordResult>('open_official_discord');
+    addLog('info', `Official Discord action: ${result}.`);
+    if (result === 'running') {
+      pushToast('info', 'The official Discord app is already running.');
+    } else if (result === 'launched') {
+      pushToast(
+        'success',
+        'Opening the official Discord app — log in and keep it open while playing.',
+        6000,
+      );
+    } else {
+      pushToast(
+        'info',
+        'Official Discord is not installed — opened discord.com/download in your browser.',
+        7000,
+      );
+    }
+    window.setTimeout(
+      () => {
+        void refreshDiscordStatus();
+      },
+      result === 'launched' ? 3000 : 800,
+    );
+    return result;
+  } catch (error) {
+    const message = errorMessage(error);
+    addLog('error', `Could not open official Discord: ${message}`);
+    pushToast('error', `Could not open official Discord: ${message}`, 6000);
+    return null;
+  } finally {
+    isOpeningOfficial.value = false;
+  }
 }
 
 // ---- Experimental Rich Presence (RPC) bridge ------------------------------
@@ -168,7 +218,9 @@ export function useDiscordClient() {
   return {
     discordStatus: status,
     isCheckingDiscord: isChecking,
+    isOpeningOfficialDiscord: isOpeningOfficial,
     refreshDiscordStatus,
+    openOfficialDiscord,
     initDiscordClientWatcher,
   };
 }

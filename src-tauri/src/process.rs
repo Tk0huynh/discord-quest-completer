@@ -390,6 +390,92 @@ pub fn detect_discord_clients() -> DiscordClientStatus {
     find_discord_clients()
 }
 
+// ---- Official Discord launcher ---------------------------------------------
+
+pub const OFFICIAL_DISCORD_DOWNLOAD_URL: &str = "https://discord.com/download";
+
+/// Looks for the official Discord installer/updater inside a `%LOCALAPPDATA%`
+/// style directory. The same layout is used on every platform so it can be
+/// unit-tested everywhere; only Windows calls it with a real path.
+fn find_official_discord_launcher_in(local_app_data: &Path) -> Option<PathBuf> {
+    for folder in ["Discord", "DiscordPTB", "DiscordCanary"] {
+        let update = local_app_data.join(folder).join("Update.exe");
+        if update.is_file() {
+            return Some(update);
+        }
+    }
+    None
+}
+
+fn official_discord_process_name(launcher: &Path) -> &'static str {
+    match launcher
+        .parent()
+        .and_then(|parent| parent.file_name())
+        .and_then(|name| name.to_str())
+    {
+        Some("DiscordPTB") => "DiscordPTB.exe",
+        Some("DiscordCanary") => "DiscordCanary.exe",
+        _ => "Discord.exe",
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn launch_installed_official_discord() -> Result<bool, String> {
+    use std::os::windows::process::CommandExt;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") else {
+        return Ok(false);
+    };
+    let Some(updater) = find_official_discord_launcher_in(Path::new(&local_app_data)) else {
+        return Ok(false);
+    };
+    Command::new(&updater)
+        .args(["--processStart", official_discord_process_name(&updater)])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|e| format!("Could not launch the installed Discord app: {}", e))?;
+    Ok(true)
+}
+
+#[cfg(target_os = "macos")]
+fn launch_installed_official_discord() -> Result<bool, String> {
+    for app in ["Discord", "Discord PTB", "Discord Canary"] {
+        if Path::new(&format!("/Applications/{}.app", app)).exists() {
+            Command::new("open")
+                .args(["-a", app])
+                .spawn()
+                .map_err(|e| format!("Could not launch {}: {}", app, e))?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn launch_installed_official_discord() -> Result<bool, String> {
+    Ok(false)
+}
+
+/// Opens the official Discord desktop client if it is installed, otherwise
+/// opens the official download page. Returns `running`, `launched` or
+/// `download` so the UI can explain what happened.
+#[tauri::command(rename_all = "snake_case")]
+pub fn open_official_discord(app: AppHandle) -> Result<String, String> {
+    if find_discord_clients().official_running {
+        return Ok("running".to_string());
+    }
+    if launch_installed_official_discord()? {
+        return Ok("launched".to_string());
+    }
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(OFFICIAL_DISCORD_DOWNLOAD_URL, None::<&str>)
+        .map_err(|e| format!("Could not open the Discord download page: {}", e))?;
+    Ok("download".to_string())
+}
+
 #[cfg(test)]
 mod discord_client_tests {
     use super::*;
@@ -444,5 +530,28 @@ mod discord_client_tests {
         ]);
         assert!(!official);
         assert!(others.is_empty());
+    }
+
+    #[test]
+    fn finds_installed_official_discord_updater() {
+        let root = std::env::temp_dir().join(format!("dqc-discord-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(find_official_discord_launcher_in(&root).is_none());
+
+        let ptb = root.join("DiscordPTB");
+        std::fs::create_dir_all(&ptb).unwrap();
+        std::fs::write(ptb.join("Update.exe"), b"stub").unwrap();
+        let launcher = find_official_discord_launcher_in(&root).expect("PTB launcher");
+        assert_eq!(launcher, ptb.join("Update.exe"));
+        assert_eq!(official_discord_process_name(&launcher), "DiscordPTB.exe");
+
+        let stable = root.join("Discord");
+        std::fs::create_dir_all(&stable).unwrap();
+        std::fs::write(stable.join("Update.exe"), b"stub").unwrap();
+        let launcher = find_official_discord_launcher_in(&root).expect("stable launcher");
+        assert_eq!(launcher, stable.join("Update.exe"));
+        assert_eq!(official_discord_process_name(&launcher), "Discord.exe");
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

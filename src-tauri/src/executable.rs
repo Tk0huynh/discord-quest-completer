@@ -396,7 +396,11 @@ pub struct SteamEntry {
     pub created_at: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AppConfig {
     #[serde(default)]
     pub custom_executables: HashMap<String, Vec<CustomExecutable>>,
@@ -404,6 +408,20 @@ pub struct AppConfig {
     pub steam_entries: Vec<SteamEntry>,
     #[serde(default)]
     pub steam_library: Option<String>,
+    /// Emit a virtual Xbox 360 controller while dummy processes run (default on).
+    #[serde(default = "default_true")]
+    pub virtual_gamepad: bool,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            custom_executables: HashMap::new(),
+            steam_entries: Vec::new(),
+            steam_library: None,
+            virtual_gamepad: true,
+        }
+    }
 }
 
 pub fn config_file_path(app: &AppHandle) -> Result<PathBuf, String> {

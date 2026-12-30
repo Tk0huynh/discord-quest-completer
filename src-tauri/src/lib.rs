@@ -1,6 +1,8 @@
 mod executable;
+mod gamepad;
 mod gamelist;
 mod process;
+mod quests;
 mod rpc;
 mod steam;
 
@@ -110,6 +112,14 @@ pub fn run() {
             process::stop_game_process,
             process::detect_discord_clients,
             process::open_official_discord,
+            gamepad::get_virtual_gamepad_status,
+            gamepad::set_virtual_gamepad_enabled,
+            quests::discord_video_quests,
+            quests::discord_enroll_quest,
+            quests::discord_video_progress,
+            quests::discord_claim_quest_reward,
+            quests::discord_set_token,
+            quests::discord_forget_session,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

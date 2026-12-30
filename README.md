@@ -20,6 +20,13 @@ This repository is a maintained fork of [markterence/discord-quest-completer](ht
   - An **Open official Discord** button (`open_official_discord` command) launches an installed official client (Stable/PTB/Canary) or opens [discord.com/download](https://discord.com/download) when it is missing. The official app can run next to Legcord/Vesktop.
   - Pressing **Play** without the official client open shows a clear warning dialog (*Start anyway* is still possible for advanced users).
   - Removed the misleading "Test RPC" button from *Game Actions*; the Playground now takes your own Application ID and states clearly that Rich Presence does not advance quests.
+- **Virtual Xbox 360 controller (default ON)**
+  - New `gamepad` module (Windows, `vigem-client` / [ViGEmBus](https://github.com/ViGEm/ViGEmBus/releases)): while at least one dummy is running, the app plugs in a virtual Xbox 360 controller and repeats a 4-second input script (tapping **A** and sweeping the left stick) so games/quests that expect controller input still see activity.
+  - Controlled by a toggle on the Home tab, saved in `config.json` as `virtual_gamepad` (defaults to `true` for existing configs). If ViGEmBus is not installed, the dummy still runs and the controller card shows the driver error instead.
+- **Discord video quests**
+  - New `quests` module and a **Video quests** panel on the Home tab: loads active quests for the signed-in **official Discord desktop app** account, lets you **Accept** a quest, **Watch automatically** (reports increasing watch timestamps to Discord until the target is reached) and **Claim reward**.
+  - On Windows the session token is read from the official Discord app's local storage (DPAPI + AES-GCM OSCrypt, LevelDB) and kept **in RAM only** — never written to disk or logged. A manual token field and a *Forget session* button are available as fallback/cleanup.
+  - Automating quests can trigger Discord limits — see the account-risk note above.
 - **Fresh game list**
 
   - The bundled list (`public/gamelist.json`) was regenerated from Discord's detectable-applications API (25,000+ games, trimmed from ~12 MB to ~3 MB by keeping only the fields the app uses).
@@ -91,6 +98,7 @@ Extract the whole folder and run `discord-quest-completer.exe`. Windows 10/11 wi
 6. In the official Discord app, check your profile / **Quests** page: the game should appear as playing and the quest progress starts counting (it can take a minute to show up). Keep both Discord and the dummy running until the quest is complete.
 7. Click **Stop** (or close the dummy window/tray icon) when you are done.
 8. Click **Remove** next to a selected game to tidy the list (stop running dummies first). You can remove manual executables and Steam entries from the same panel.
+9. **Video quests**: scroll to **Video quests** on the Home tab. Press **Load quests** (the app reads the session from the official Discord desktop app on Windows), press **Accept quest** if needed, then **Watch automatically**. When the progress bar reaches 100%, press **Claim reward**. Keep the official Discord app open while it runs. If automatic session detection fails, use **Use a token manually** (kept in RAM only).
 
 ### Why isn't my quest progressing?
 
@@ -99,7 +107,7 @@ Check these in order:
 1. **Official Discord app, not a third-party client.** The *Official Discord* box must be green. If you only have Legcord/Vesktop/Equibop/ArmCord/Dorion/WebCord or the browser, press **Open official Discord** inside the app (or install from [discord.com/download](https://discord.com/download)), then log in. This is the most common reason: the dummy runs, Rich Presence may even show, but quests are tracked only by Discord's own client.
 2. **The dummy is still running.** The status section in *Game Actions* should list the running executable (with PID). If the dummy window or tray icon was closed, press **Play** again.
 3. **Discord settings.** In the official app: *Settings → Activity Privacy* → enable **Share your detected activities with others**; *Settings → Registered Games* → the game must be listed and not disabled. Leave the dummy running for 30–60 seconds for the next detection scan.
-4. **Right quest type.** The dummy method works for *Play on desktop* quests. Video, stream, "join a voice channel" or "achievement in activity" quests are different; *Play on Xbox/console* variants are not supported.
+4. **Right quest type.** The dummy method works for *Play on desktop* quests, and the **Virtual Xbox 360 controller** toggle (default on) keeps controller input active while a dummy runs. *Watch video* quests are handled by the **Video quests** panel on the Home tab; stream, "join a voice channel" or "achievement in activity" quests are different, and *Play on Xbox/console* variants are not supported.
 5. **Game has no executable in Discord's list.** Use **Manual executable** with the real `.exe` name/path, or **Steam setup (opt-in)** for games Discord only recognises through Steam files. Some newly promoted games only register from a real Steam library placement.
 6. **Test RPC is not a quest shortcut.** Connecting Rich Presence (Playground / the old Test RPC button) only shows an activity; it never advances quests.
 7. **Don't spam quests.** Discord has warned accounts and temporarily blocked quests for automation. Use it sparingly and at your own risk.

@@ -9,9 +9,11 @@ import { addLog, pushToast } from '@/composables/app-state';
 import { useGameLibrary } from '@/composables/use-game-library';
 import { useUserConfig } from '@/composables/use-user-config';
 import { useRunningProcesses } from '@/composables/use-running-processes';
+import { useVirtualGamepad } from '@/composables/use-virtual-gamepad';
 import AppIcon from '@/components/AppIcon.vue';
 import GameActionsPanel from '@/components/GameActionsPanel.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
+import VideoQuestsPanel from '@/components/VideoQuestsPanel.vue';
 
 const currentPlatform = getCurrentOS() as Platform;
 
@@ -26,6 +28,33 @@ const {
 } = useGameLibrary();
 const { config, loadConfig } = useUserConfig();
 const { runningList } = useRunningProcesses();
+const { gamepadStatus, refreshVirtualGamepadStatus, setVirtualGamepadEnabled } = useVirtualGamepad();
+
+// ---- Virtual gamepad toggle ----------------------------------------------
+const isUpdatingGamepad = ref(false);
+
+async function handleGamepadToggle(event: Event) {
+  const target = event.target as HTMLInputElement;
+  const enabled = target.checked;
+  if (isUpdatingGamepad.value) return;
+  isUpdatingGamepad.value = true;
+  try {
+    const next = await setVirtualGamepadEnabled(enabled);
+    addLog('info', `Virtual Xbox 360 controller ${next.enabled ? 'enabled' : 'disabled'}.`);
+    pushToast('success', `Virtual controller ${next.enabled ? 'enabled' : 'disabled'}.`);
+    if (next.enabled && next.error) {
+      addLog('warning', `Virtual controller could not start: ${next.error}`);
+      pushToast('warning', next.error, 7000);
+    }
+  } catch (error) {
+    const message = errorMessage(error);
+    target.checked = !enabled;
+    addLog('error', `Could not update virtual controller setting: ${message}`);
+    pushToast('error', `Could not update virtual controller: ${message}`, 6500);
+  } finally {
+    isUpdatingGamepad.value = false;
+  }
+}
 
 const searchContainerRef = useTemplateRef<HTMLElement>('searchContainerRef');
 const searchInputRef = useTemplateRef<HTMLInputElement>('searchInputRef');
@@ -140,6 +169,8 @@ onMounted(() => {
     addLog('error', `Could not load saved settings: ${message}`);
     pushToast('error', `Could not load saved settings: ${message}`, 6500);
   });
+
+  void refreshVirtualGamepadStatus();
 });
 
 onBeforeUnmount(() => {
@@ -156,6 +187,41 @@ onBeforeUnmount(() => {
         <strong>official Discord desktop app</strong> open while quest progress counts. Use the Playground tab to
         watch logs.
       </p>
+    </div>
+
+    <!-- Virtual gamepad (default on) -->
+    <div class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white px-4 py-3 shadow dark:bg-gray-800">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-sm font-semibold text-gray-800 dark:text-gray-100">
+            Virtual Xbox 360 controller
+          </h2>
+          <StatusBadge v-if="!gamepadStatus.supported" tone="gray">Windows only</StatusBadge>
+          <StatusBadge v-else-if="gamepadStatus.active" tone="green" dot pulse>Active</StatusBadge>
+          <StatusBadge v-else-if="gamepadStatus.enabled" tone="indigo">On · idle</StatusBadge>
+          <StatusBadge v-else tone="gray">Off</StatusBadge>
+        </div>
+        <p class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+          Default ON: while a dummy is running on Windows, the app plugs in a virtual controller and taps A / moves the
+          left stick so games and quests receive controller input. Requires ViGEmBus.
+        </p>
+        <p v-if="gamepadStatus.error" class="mt-1 break-words text-xs text-amber-600 dark:text-amber-400">
+          {{ gamepadStatus.error }}
+        </p>
+      </div>
+      <label
+        class="inline-flex shrink-0 cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-200"
+        :class="{ 'cursor-not-allowed opacity-60': !gamepadStatus.supported || isUpdatingGamepad }"
+      >
+        <input
+          type="checkbox"
+          class="h-4 w-4 accent-indigo-600"
+          :checked="gamepadStatus.enabled"
+          :disabled="isUpdatingGamepad || !gamepadStatus.supported"
+          @change="handleGamepadToggle"
+        />
+        <span>{{ isUpdatingGamepad ? 'Saving…' : 'Enabled' }}</span>
+      </label>
     </div>
 
     <!-- Search bar -->
@@ -354,5 +420,7 @@ onBeforeUnmount(() => {
 
       <GameActionsPanel :game="selectedGame" />
     </div>
+
+    <VideoQuestsPanel />
   </div>
 </template>

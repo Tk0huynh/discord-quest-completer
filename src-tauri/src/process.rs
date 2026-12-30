@@ -21,6 +21,11 @@ fn running() -> &'static Mutex<HashMap<String, RunningProcess>> {
     RUNNING.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Number of dummy processes currently tracked as running.
+pub fn running_count() -> usize {
+    running().lock().map(|map| map.len()).unwrap_or(0)
+}
+
 #[derive(Debug, Clone, Serialize)]
 struct ProcessExitedPayload {
     key: String,
@@ -152,6 +157,8 @@ pub async fn start_game_process(
                     kill_pattern: Some(pattern),
                 },
             );
+            drop(map);
+            crate::gamepad::reconcile_and_wait(&handle);
             return Ok(None);
         }
         #[cfg(not(target_os = "macos"))]
@@ -184,16 +191,22 @@ pub async fn start_game_process(
             },
         );
     }
+    crate::gamepad::reconcile_and_wait(&handle);
 
     // Reap the child and let the UI know when it exits on its own.
     let handle_for_thread = handle.clone();
     let key_for_thread = key.clone();
     std::thread::spawn(move || {
         let code = child.wait().ok().and_then(|status| status.code());
+        let mut removed = false;
         if let Ok(mut map) = running().lock() {
             if map.get(&key_for_thread).and_then(|p| p.pid) == Some(pid) {
                 map.remove(&key_for_thread);
+                removed = true;
             }
+        }
+        if removed {
+            crate::gamepad::reconcile(&handle_for_thread);
         }
         let _ = handle_for_thread.emit(
             "game-process-exited",
@@ -208,11 +221,14 @@ pub async fn start_game_process(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn stop_game_process(key: String) -> Result<(), String> {
+pub async fn stop_game_process(handle: AppHandle, key: String) -> Result<(), String> {
     let entry = {
         let mut map = running().lock().map_err(|_| "Process state is poisoned".to_string())?;
         map.remove(&key)
     };
+    if entry.is_some() {
+        crate::gamepad::reconcile_and_wait(&handle);
+    }
     let Some(entry) = entry else {
         // Nothing tracked (already exited or never started): treat as stopped.
         return Ok(());

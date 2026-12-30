@@ -6,6 +6,9 @@ import { executableKey } from '@/lib/executable-utils';
 import { errorMessage, isTauriRuntime } from '@/lib/platform';
 import { addLog } from './app-state';
 import { pushToast } from './app-state';
+import { useVirtualGamepad } from './use-virtual-gamepad';
+
+const { refreshVirtualGamepadStatus } = useVirtualGamepad();
 
 const running = ref<Record<string, RunningProcessInfo>>({});
 let listening = false;
@@ -28,6 +31,8 @@ function initProcessListeners(): Promise<void> {
     removeRunning(event.payload.key);
     addLog('info', `${info.gameName} exited (${info.executableName}).`);
     pushToast('info', `${info.gameName} exited.`);
+    // The backend reconciles the virtual controller when a dummy exits.
+    void refreshVirtualGamepadStatus();
   })
     .then(() => undefined)
     .catch((error) => {
@@ -64,6 +69,8 @@ async function startProcess(game: Game, executable: GameExecutable): Promise<Run
   };
   running.value = { ...running.value, [key]: info };
   addLog('info', `Playing ${game.name} (${executable.name}${pid ? `, PID ${pid}` : ''})`);
+  // The backend plugs in the virtual controller (if enabled) before resolving.
+  void refreshVirtualGamepadStatus();
   return info;
 }
 
@@ -72,6 +79,7 @@ async function stopProcess(key: string): Promise<void> {
   try {
     await invoke('stop_game_process', { key });
     removeRunning(key);
+    void refreshVirtualGamepadStatus();
     if (info) {
       addLog('info', `Stopped ${info.gameName} (${info.executableName}).`);
       pushToast('info', `Stopped ${info.gameName}.`);

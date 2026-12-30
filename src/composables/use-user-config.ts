@@ -11,7 +11,7 @@ import type {
 import { errorMessage } from '@/lib/platform';
 
 function emptyConfig(): AppConfig {
-  return { custom_executables: {}, steam_entries: [], steam_library: null };
+  return { custom_executables: {}, steam_entries: [], steam_library: null, virtual_gamepad: true };
 }
 
 function applyConfig(next: AppConfig | null | undefined): AppConfig {
@@ -19,6 +19,7 @@ function applyConfig(next: AppConfig | null | undefined): AppConfig {
     custom_executables: next?.custom_executables ?? {},
     steam_entries: next?.steam_entries ?? [],
     steam_library: next?.steam_library ?? null,
+    virtual_gamepad: next?.virtual_gamepad ?? true,
   };
   state.config.value = config;
   return config;

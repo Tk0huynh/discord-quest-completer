@@ -88,6 +88,7 @@ describe('collectExecutables', () => {
     custom_executables: {},
     steam_entries: [],
     steam_library: null,
+    virtual_gamepad: true,
   });
 
   it('merges Discord platform executables with manual and Steam entries', () => {

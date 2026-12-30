@@ -183,14 +183,19 @@ fn encrypted_values_in(buffer: &[u8]) -> Vec<Vec<u8>> {
             end += 1;
         }
         let run = &buffer[start..end];
+        // The base64 run can continue into whatever bytes follow the value if
+        // those happen to be base64 characters too (LevelDB values are binary).
+        // Every 4-character prefix decodes to a `v10` blob with trailing
+        // garbage, which AES-GCM rejects while decrypting; keep every candidate
+        // so the exact boundary is still tried.
         let mut trim = run.len();
         while trim >= 4 {
             if let Ok(raw) = STANDARD.decode(&run[..trim]) {
-                if raw.starts_with(OSCYPT_PREFIX) {
-                    if raw.len() > 3 + 12 + 16 && !found.contains(&raw) {
-                        found.push(raw);
-                    }
-                    break;
+                if raw.starts_with(OSCYPT_PREFIX)
+                    && raw.len() > 3 + 12 + 16
+                    && !found.contains(&raw)
+                {
+                    found.push(raw);
                 }
             }
             trim -= 1;
@@ -425,7 +430,7 @@ fn dpapi_unprotect(data: &[u8]) -> Result<Vec<u8>, String> {
         fn LocalFree(h: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
     }
 
-    let mut input = DataBlob {
+    let input = DataBlob {
         cb_data: data.len() as u32,
         pb_data: data.as_ptr() as *mut u8,
     };

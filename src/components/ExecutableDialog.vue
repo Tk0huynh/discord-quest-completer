@@ -77,20 +77,15 @@ async function submit() {
 </script>
 
 <template>
-  <AppDialog :open="open" :title="title" max-width="max-w-lg" @close="emit('close')">
+  <AppDialog :open="open" :title="title" max-width="max-w-md" @close="emit('close')">
     <form class="space-y-4" @submit.prevent="submit">
-      <div v-if="game" class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-500 dark:bg-gray-900/60 dark:text-gray-400">
-        Game: <span class="font-medium text-gray-700 dark:text-gray-200">{{ game.name }}</span>
-        <span class="mx-1">·</span>
-        App ID: <span class="font-mono">{{ game.id }}</span>
-        <span class="mx-1">·</span>
-        Platform: <span class="font-mono">{{ platform }}</span>
-      </div>
+      <p v-if="game" class="text-[11px] text-zinc-400 dark:text-zinc-500">
+        {{ game.name }} · <span class="font-mono">App ID {{ game.id }}</span> ·
+        <span class="font-mono">{{ platform }}</span>
+      </p>
 
       <div>
-        <label for="manual-exe-name" class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">
-          Executable name or relative path
-        </label>
+        <label for="manual-exe-name" class="label">Executable name or relative path</label>
         <input
           id="manual-exe-name"
           v-model="name"
@@ -98,17 +93,16 @@ async function submit() {
           autocomplete="off"
           spellcheck="false"
           placeholder="Game.exe or Binaries/Win64/Game.exe"
-          class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+          class="input font-mono"
         />
-        <p class="mt-1.5 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-          Relative to the dummy game folder. Discord only checks the executable path/name, so the real
-          file does not need to exist. Subfolders are allowed; absolute paths and <code>..</code> are rejected.
+        <p class="mt-1.5 text-[11px] leading-relaxed text-zinc-400 dark:text-zinc-500">
+          Relative to the dummy game folder. Subfolders are allowed; absolute paths and <code>..</code> are rejected.
         </p>
       </div>
 
       <div>
-        <label for="manual-exe-label" class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">
-          Display label <span class="font-normal text-gray-400">(optional)</span>
+        <label for="manual-exe-label" class="label">
+          Display label <span class="font-normal text-zinc-400 dark:text-zinc-600">(optional)</span>
         </label>
         <input
           id="manual-exe-label"
@@ -117,34 +111,18 @@ async function submit() {
           maxlength="80"
           autocomplete="off"
           placeholder="e.g. Steam version"
-          class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+          class="input"
         />
       </div>
 
-      <p
-        v-if="error"
-        class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-300"
-        role="alert"
-      >
-        {{ error }}
-      </p>
+      <p v-if="error" class="alert-error" role="alert">{{ error }}</p>
     </form>
 
     <template #footer>
-      <button
-        type="button"
-        class="rounded-lg border border-gray-300 px-4 py-2 text-gray-600 transition-colors hover:bg-gray-100 disabled:opacity-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
-        :disabled="saving"
-        @click="emit('close')"
-      >
+      <button type="button" class="btn btn-ghost" :disabled="saving" @click="emit('close')">
         Cancel
       </button>
-      <button
-        type="button"
-        class="rounded-lg bg-indigo-600 px-4 py-2 font-medium text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
-        :disabled="saving"
-        @click="submit"
-      >
+      <button type="button" class="btn btn-primary" :disabled="saving" @click="submit">
         {{ saving ? 'Saving…' : isEditing ? 'Save changes' : 'Add executable' }}
       </button>
     </template>

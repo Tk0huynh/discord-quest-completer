@@ -12,7 +12,6 @@ import {
 import {
   ORIGIN_LABELS,
   collectExecutables,
-  displaySegments,
   executableKey,
   getSteamEntry,
 } from '@/lib/executable-utils';
@@ -21,7 +20,6 @@ import { useUserConfig } from '@/composables/use-user-config';
 import { useRunningProcesses } from '@/composables/use-running-processes';
 import { useDiscordClient } from '@/composables/use-discord';
 import AppDialog from './AppDialog.vue';
-import AppIcon from './AppIcon.vue';
 import ExecutableDialog from './ExecutableDialog.vue';
 import SteamDialog from './SteamDialog.vue';
 import StatusBadge from './StatusBadge.vue';
@@ -227,285 +225,222 @@ async function confirmRemoveSteam() {
 </script>
 
 <template>
-  <div class="self-start rounded-lg bg-white p-4 shadow md:sticky md:top-4 dark:bg-gray-800">
-    <h2 class="mb-4 text-xl font-bold text-gray-900 dark:text-white">Game actions</h2>
+  <section class="border-t border-zinc-200 py-6 dark:border-zinc-800">
+    <div class="flex items-baseline justify-between gap-3">
+      <h2 class="eyebrow">Game actions</h2>
+      <span v-if="game" class="truncate font-mono text-[11px] text-zinc-400 dark:text-zinc-500">
+        {{ platformLabel(currentPlatform) }} · {{ game.id }}
+      </span>
+    </div>
 
-    <p v-if="!game" class="text-sm text-gray-500 dark:text-gray-400">
-      Select a game from the list to configure executables and launch it.
+    <p v-if="!game" class="mt-3 text-xs text-zinc-400 dark:text-zinc-500">
+      Select a game to configure and launch it.
     </p>
 
-    <div v-else class="space-y-4">
+    <div v-else class="mt-3 space-y-6">
       <!-- Game identity -->
-      <div class="rounded-lg bg-gray-50 px-3 py-2.5 text-sm dark:bg-gray-900/60">
-        <div class="flex items-center gap-1.5">
-          <span class="font-semibold text-gray-800 dark:text-white">{{ game.name }}</span>
-          <AppIcon name="verified" class="h-4 w-4 shrink-0 text-indigo-500 dark:text-indigo-400" />
-        </div>
-        <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-          <span class="font-mono">App ID {{ game.id }}</span>
-          <StatusBadge tone="gray">{{ platformLabel(currentPlatform) }}</StatusBadge>
-        </div>
-        <div v-if="game.aliases && game.aliases.length > 0" class="mt-2 text-xs text-gray-500 dark:text-gray-400">
-          <span class="text-gray-400 dark:text-gray-500">Aliases:</span>
-          <span class="font-mono">{{ game.aliases.join(', ') }}</span>
-        </div>
+      <div>
+        <h3 class="text-base font-medium tracking-tight text-zinc-900 dark:text-zinc-100">
+          {{ game.name }}
+        </h3>
+        <p
+          v-if="game.aliases && game.aliases.length > 0"
+          class="mt-0.5 truncate text-[11px] text-zinc-400 dark:text-zinc-500"
+        >
+          {{ game.aliases.join(', ') }}
+        </p>
       </div>
 
       <!-- Official Discord client status -->
-      <section
-        class="rounded-lg border px-3 py-2.5"
-        :class="
-          discordStatus.official_running
-            ? 'border-emerald-200 bg-emerald-50/60 dark:border-emerald-500/30 dark:bg-emerald-500/10'
-            : 'border-amber-300 bg-amber-50/70 dark:border-amber-500/40 dark:bg-amber-500/10'
-        "
-      >
-        <div class="flex items-center justify-between gap-2">
+      <div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <StatusBadge
             :tone="discordStatus.official_running ? 'green' : 'amber'"
             dot
             :pulse="discordStatus.official_running"
           >
-            {{ discordStatus.official_running ? 'Official Discord detected' : 'Official Discord not detected' }}
+            {{ discordStatus.official_running ? 'Official Discord running' : 'Official Discord not detected' }}
           </StatusBadge>
-          <button
-            type="button"
-            class="rounded px-2 py-0.5 text-[11px] font-medium text-gray-600 transition-colors hover:bg-white/70 disabled:cursor-not-allowed disabled:opacity-50 dark:text-gray-300 dark:hover:bg-gray-700/60"
-            :disabled="isCheckingDiscord"
-            @click="refreshDiscordStatus()"
-          >
-            {{ isCheckingDiscord ? 'Checking…' : 'Recheck' }}
-          </button>
+          <div class="flex items-center gap-1">
+            <button
+              v-if="!discordStatus.official_running"
+              type="button"
+              class="btn btn-outline"
+              :disabled="isOpeningOfficialDiscord"
+              @click="openOfficialDiscord()"
+            >
+              {{ isOpeningOfficialDiscord ? 'Opening…' : 'Open official Discord' }}
+            </button>
+            <button
+              type="button"
+              class="btn btn-ghost"
+              :disabled="isCheckingDiscord"
+              @click="refreshDiscordStatus()"
+            >
+              {{ isCheckingDiscord ? 'Checking…' : 'Recheck' }}
+            </button>
+          </div>
         </div>
         <p
           v-if="!discordStatus.official_running"
-          class="mt-2 text-xs leading-relaxed text-amber-800 dark:text-amber-200"
+          class="mt-2 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400"
         >
-          Play quests only count progress in the <strong>official Discord desktop app</strong> (Stable, PTB or Canary)
-          while it is open and logged in.
+          Play quests only count in the official desktop app (Stable, PTB or Canary) while it is open and logged in.
           <template v-if="discordStatus.other_clients.length > 0">
-            Detected instead: <span class="font-mono">{{ discordStatus.other_clients.join(', ') }}</span>. Legcord,
-            Vesktop and browser clients can show Rich Presence, but Discord does not credit quests from them.
+            Detected instead: <span class="font-mono">{{ discordStatus.other_clients.join(', ') }}</span>.
           </template>
-          <template v-else> Legcord, Vesktop and browser clients do not credit quests.</template>
         </p>
-        <p v-else class="mt-2 text-xs leading-relaxed text-emerald-800 dark:text-emerald-200">
-          Keep Discord open and logged in while the dummy runs. Progress appears on your Discord profile / Quests
-          page after a short delay.
+        <p v-if="discordStatus.error" class="mt-1 text-[11px] text-zinc-400 dark:text-zinc-500">
+          {{ discordStatus.error }}
         </p>
-        <div v-if="!discordStatus.official_running" class="mt-2.5 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            class="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
-            :disabled="isOpeningOfficialDiscord"
-            @click="openOfficialDiscord()"
-          >
-            {{ isOpeningOfficialDiscord ? 'Opening…' : 'Open official Discord' }}
-          </button>
-          <span class="text-[11px] leading-snug text-amber-700/90 dark:text-amber-300/90">
-            Starts the official app if installed, otherwise opens discord.com/download. It can run alongside Legcord
-            or Vesktop.
-          </span>
-        </div>
-        <p v-if="discordStatus.error" class="mt-1.5 text-[11px] text-gray-500 dark:text-gray-400">
-          Detection note: {{ discordStatus.error }}
-        </p>
-      </section>
+      </div>
 
       <!-- Executables -->
-      <section>
-        <h3 class="mb-2 text-sm font-semibold text-gray-800 dark:text-gray-100">Executables</h3>
+      <div>
+        <h3 class="eyebrow mb-2">Executables</h3>
 
-        <div class="text-sm text-gray-600 dark:text-gray-300">
-          <p
-            v-if="isMac"
-            class="mb-3 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-500 dark:bg-gray-900/60 dark:text-gray-400"
+        <p v-if="isMac" class="mb-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+          A small dummy window opens while playing; macOS usually only detects apps with a visible window.
+        </p>
+
+        <p
+          v-if="usingFallback"
+          class="mb-2 border-l-2 border-zinc-300 pl-2.5 text-[11px] leading-relaxed text-zinc-500 dark:border-zinc-700 dark:text-zinc-400"
+        >
+          No {{ platformLabel(currentPlatform) }} executable is registered. These work by creating a dummy runner
+          with the same name.
+        </p>
+
+        <p
+          v-if="displayed.length === 0"
+          class="border-l-2 border-amber-400 pl-2.5 text-[11px] leading-relaxed text-amber-700 dark:border-amber-500/60 dark:text-amber-400/90"
+        >
+          No executable registered for {{ platformLabel(currentPlatform) }}. Add a manual executable or use Steam
+          setup.
+        </p>
+
+        <ul
+          v-else
+          class="divide-y divide-zinc-100 border-y border-zinc-100 dark:divide-zinc-800/80 dark:border-zinc-800/80"
+        >
+          <li
+            v-for="executable in displayed"
+            :key="`${executable.origin}|${executable.name}`"
+            class="flex items-center justify-between gap-3 py-2"
           >
-            A small dummy window opens while playing. Discord on macOS usually only detects apps with a visible window.
-          </p>
-
-          <p
-            v-if="usingFallback"
-            class="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200"
-          >
-            Discord has no executable registered for <span class="font-medium">{{ platformLabel(currentPlatform) }}</span>.
-            The executables below are for other platforms; launching still works by creating a dummy runner with that name.
-          </p>
-
-          <p
-            v-if="displayed.length === 0"
-            class="rounded-lg border border-dashed border-amber-300 bg-amber-50/60 px-3 py-3 text-xs leading-relaxed text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200"
-          >
-            Discord has not registered any launchable executable for this game on
-            <span class="font-medium">{{ platformLabel(currentPlatform) }}</span>.
-            Add a manual executable name or use Steam setup below to create the dummy runner anyway.
-          </p>
-
-          <div v-else class="space-y-2">
-            <div
-              v-for="executable in displayed"
-              :key="`${executable.origin}|${executable.name}`"
-              class="rounded-lg border border-gray-200 p-2.5 dark:border-gray-700"
-            >
-              <div class="flex items-center gap-2">
-                <div class="flex min-w-0 flex-1 flex-col gap-1.5">
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    <span
-                      v-if="executable.origin === 'discord'"
-                      class="rounded-full bg-gray-200 px-2 py-0.5 text-[11px] font-medium leading-tight text-gray-600 dark:bg-gray-700 dark:text-gray-300"
-                    >
-                      {{ executable.os }}
-                    </span>
-                    <StatusBadge v-else :tone="executable.origin === 'steam' ? 'indigo' : 'blue'">
-                      {{ ORIGIN_LABELS[executable.origin] }}
-                    </StatusBadge>
-                    <StatusBadge v-if="executable.is_launcher && executable.origin === 'discord'" tone="gray">
-                      Launcher
-                    </StatusBadge>
-                    <StatusBadge v-if="isRunning(game.id, executable)" tone="green" dot pulse>Running</StatusBadge>
-                    <span
-                      v-if="executable.label"
-                      class="truncate text-[11px] text-gray-500 dark:text-gray-400"
-                      :title="executable.label"
-                    >
-                      {{ executable.label }}
-                    </span>
-                  </div>
-
-                  <!-- Path segments fade when too long -->
-                  <div class="relative overflow-hidden">
-                    <div class="scrollbar-none fade-right flex max-w-full flex-nowrap overflow-x-auto pr-4">
-                      <div
-                        v-for="(section, i) in displaySegments(executable.name)"
-                        :key="i"
-                        class="mr-1 whitespace-nowrap rounded-md border border-gray-300 px-2 py-0.5 text-center text-xs dark:border-gray-700"
-                      >
-                        {{ section }}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="flex shrink-0 items-center gap-1">
-                  <template v-if="executable.origin === 'manual'">
-                    <button
-                      type="button"
-                      class="rounded-md px-1.5 py-1 text-xs text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200"
-                      :disabled="isRunning(game.id, executable)"
-                      title="Edit manual executable"
-                      @click="openEditManual(executable)"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      class="rounded-md px-1.5 py-1 text-xs text-red-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-red-500/10"
-                      :disabled="isRunning(game.id, executable)"
-                      title="Remove manual executable"
-                      @click="pendingDeleteManual = executable"
-                    >
-                      Delete
-                    </button>
-                  </template>
-                  <button
-                    type="button"
-                    class="min-w-[4.5rem] rounded-md px-3 py-1.5 text-sm font-medium text-white transition-colors"
-                    :class="
-                      isRunning(game.id, executable)
-                        ? 'bg-red-500 hover:bg-red-600'
-                        : 'bg-blue-500 hover:bg-blue-600'
-                    "
-                    @click="handleExecutableClick(executable)"
-                  >
-                    {{ isRunning(game.id, executable) ? 'Stop' : 'Play' }}
-                  </button>
-                </div>
+            <div class="min-w-0">
+              <div
+                class="truncate font-mono text-xs text-zinc-800 dark:text-zinc-200"
+                :title="executable.name"
+              >
+                {{ executable.name }}
+              </div>
+              <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-zinc-400 dark:text-zinc-500">
+                <span
+                  v-if="isRunning(game.id, executable)"
+                  class="inline-flex items-center gap-1 text-zinc-600 dark:text-zinc-300"
+                >
+                  <span class="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500"></span>
+                  Running
+                </span>
+                <span>{{ executable.origin === 'discord' ? executable.os : ORIGIN_LABELS[executable.origin] }}</span>
+                <span v-if="executable.is_launcher && executable.origin === 'discord'">Launcher</span>
+                <span v-if="executable.label" class="truncate">{{ executable.label }}</span>
               </div>
             </div>
-          </div>
 
-          <div
-            v-if="steamEntry"
-            class="mt-3 rounded-lg border border-indigo-200 bg-indigo-50/60 p-3 text-xs dark:border-indigo-500/30 dark:bg-indigo-500/10"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <p class="font-semibold text-indigo-800 dark:text-indigo-200">
-                Steam dummy · AppID {{ steamEntry.steam_app_id }}
-              </p>
+            <div class="flex shrink-0 items-center gap-0.5">
+              <template v-if="executable.origin === 'manual'">
+                <button
+                  type="button"
+                  class="btn btn-ghost"
+                  :disabled="isRunning(game.id, executable)"
+                  title="Edit manual executable"
+                  @click="openEditManual(executable)"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-danger"
+                  :disabled="isRunning(game.id, executable)"
+                  title="Remove manual executable"
+                  @click="pendingDeleteManual = executable"
+                >
+                  Delete
+                </button>
+              </template>
               <button
                 type="button"
-                class="shrink-0 rounded-md border border-red-300 px-2 py-1 text-[11px] text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-red-500/40 dark:text-red-300 dark:hover:bg-red-500/10"
-                :disabled="steamRunning"
-                :title="steamRunning ? 'Stop the Steam dummy before removing it' : 'Delete the generated manifest and dummy runner'"
-                @click="pendingRemoveSteam = true"
+                class="btn ml-1"
+                :class="isRunning(game.id, executable) ? 'btn-outline' : 'btn-primary'"
+                @click="handleExecutableClick(executable)"
               >
-                Remove Steam dummy
+                {{ isRunning(game.id, executable) ? 'Stop' : 'Play' }}
               </button>
             </div>
-            <div class="mt-2 space-y-1 break-all text-gray-600 dark:text-gray-300">
-              <div><span class="text-gray-400">Manifest:</span> <span class="font-mono">{{ steamEntry.acf_path }}</span></div>
-              <div><span class="text-gray-400">Executable:</span> <span class="font-mono">{{ steamEntry.executable_path }}</span></div>
-            </div>
-          </div>
+          </li>
+        </ul>
 
-          <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <button
-              type="button"
-              class="flex flex-col items-start rounded-lg border border-gray-200 px-3 py-2 text-left transition-colors hover:border-indigo-300 hover:bg-indigo-50/50 dark:border-gray-700 dark:hover:border-indigo-500/50 dark:hover:bg-indigo-500/10"
-              @click="openAddManual"
-            >
-              <span class="text-sm font-medium text-gray-800 dark:text-gray-100">+ Manual executable</span>
-              <span class="mt-0.5 text-[11px] leading-snug text-gray-500 dark:text-gray-400">
-                Know the exe name? Create the dummy without waiting for Discord's list.
-              </span>
-            </button>
-            <button
-              type="button"
-              class="flex flex-col items-start rounded-lg border border-gray-200 px-3 py-2 text-left transition-colors hover:border-indigo-300 hover:bg-indigo-50/50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-gray-200 disabled:hover:bg-transparent dark:border-gray-700 dark:hover:border-indigo-500/50 dark:hover:bg-indigo-500/10 dark:disabled:hover:border-gray-700"
-              :disabled="Boolean(steamEntry)"
-              @click="steamDialogOpen = true"
-            >
-              <span class="text-sm font-medium text-gray-800 dark:text-gray-100">Steam setup (opt-in)</span>
-              <span class="mt-0.5 text-[11px] leading-snug text-gray-500 dark:text-gray-400">
-                {{
-                  steamEntry
-                    ? 'Already configured — remove the current dummy first.'
-                    : 'Make Discord detect the game through a Steam library. Safety checks included.'
-                }}
-              </span>
-            </button>
-          </div>
+        <div
+          v-if="steamEntry"
+          class="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400"
+        >
+          <span class="min-w-0 break-all">
+            Steam dummy · AppID {{ steamEntry.steam_app_id }} ·
+            <span class="font-mono">{{ steamEntry.game_dir }}</span>
+          </span>
+          <button
+            type="button"
+            class="btn btn-danger"
+            :disabled="steamRunning"
+            :title="steamRunning ? 'Stop the Steam dummy before removing it' : undefined"
+            @click="pendingRemoveSteam = true"
+          >
+            Remove
+          </button>
         </div>
-      </section>
 
-      <div class="border-t border-gray-200 dark:border-gray-700"></div>
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+          <button type="button" class="btn btn-outline" @click="openAddManual">
+            + Manual executable
+          </button>
+          <button
+            type="button"
+            class="btn btn-outline"
+            :disabled="Boolean(steamEntry)"
+            :title="steamEntry ? 'Remove the current Steam dummy first' : undefined"
+            @click="steamDialogOpen = true"
+          >
+            Steam setup
+          </button>
+        </div>
+      </div>
 
       <!-- Status -->
-      <section>
-        <h3 class="mb-1.5 text-sm font-semibold text-gray-800 dark:text-gray-100">Status</h3>
-        <p class="mb-2 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-          The dummy process must stay running while the quest counts progress. If Discord does not show you as
-          playing, check <span class="font-medium">Activity Privacy</span> and
-          <span class="font-medium">Registered Games</span> in Discord. Discord may warn or limit quests for
-          automation tools — use at your own risk.
+      <div>
+        <h3 class="eyebrow mb-2">Status</h3>
+        <p v-if="gameProcesses.length === 0" class="text-xs text-zinc-400 dark:text-zinc-500">
+          Not running
         </p>
-        <div v-if="gameProcesses.length === 0" class="text-sm text-gray-500 dark:text-gray-400">
-          Not playing this game.
-        </div>
         <ul v-else class="space-y-1.5">
           <li
             v-for="process in gameProcesses"
             :key="process.key"
-            class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300"
+            class="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300"
           >
-            <span class="inline-block h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500"></span>
-            <span class="truncate">
-              Running <span class="font-medium text-emerald-600 dark:text-emerald-400">{{ process.executableName }}</span>
-              <span class="text-xs text-gray-400">({{ ORIGIN_LABELS[process.origin] }}{{ process.pid ? ` · PID ${process.pid}` : '' }})</span>
+            <span class="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500"></span>
+            <span class="truncate">{{ process.executableName }}</span>
+            <span class="font-mono text-[11px] text-zinc-400 dark:text-zinc-500">
+              {{ ORIGIN_LABELS[process.origin] }}{{ process.pid ? ` · PID ${process.pid}` : '' }}
             </span>
           </li>
         </ul>
-      </section>
+        <p class="mt-2 text-[11px] leading-relaxed text-zinc-400 dark:text-zinc-500">
+          Keep the dummy running while the quest counts. If Discord shows nothing, check Activity Privacy and
+          Registered Games. Use at your own risk.
+        </p>
+      </div>
     </div>
 
     <!-- Dialogs -->
@@ -527,7 +462,7 @@ async function confirmRemoveSteam() {
 
     <AppDialog
       :open="discordWarningOpen"
-      title="Official Discord app not detected"
+      title="Start without official Discord?"
       confirm-label="Start anyway"
       cancel-label="Cancel"
       danger
@@ -535,32 +470,25 @@ async function confirmRemoveSteam() {
       @close="cancelPlayAnyway"
       @confirm="confirmPlayAnyway"
     >
-      <div class="space-y-2 leading-relaxed text-gray-600 dark:text-gray-300">
+      <div class="space-y-3 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
         <p>
-          The dummy for <span class="font-medium">{{ game?.name }}</span> can still start, but
-          <strong>quest progress will not count</strong> without the official Discord desktop app (Stable, PTB or
-          Canary) open and logged in.
+          The dummy for <span class="font-medium text-zinc-900 dark:text-zinc-100">{{ game?.name }}</span> can start,
+          but <span class="font-medium text-zinc-900 dark:text-zinc-100">quest progress will not count</span> without
+          the official Discord desktop app open and logged in.
         </p>
         <p v-if="discordStatus.other_clients.length > 0">
-          Detected instead: <span class="font-mono">{{ discordStatus.other_clients.join(', ') }}</span>. These clients
-          can show Rich Presence, but Discord does not credit play quests from them.
+          Detected instead: <span class="font-mono">{{ discordStatus.other_clients.join(', ') }}</span>.
         </p>
-        <div class="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            class="rounded-lg border border-indigo-300 px-3 py-1.5 text-xs font-medium text-indigo-700 transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-indigo-500/50 dark:text-indigo-300 dark:hover:bg-indigo-500/10"
-            :disabled="isOpeningOfficialDiscord"
-            @click="openOfficialDiscord()"
-          >
-            {{ isOpeningOfficialDiscord ? 'Opening…' : 'Open official Discord' }}
-          </button>
-          <span class="text-[11px] text-gray-500 dark:text-gray-400">
-            Opens the app if installed, otherwise the download page.
-          </span>
-        </div>
-        <p class="text-xs text-gray-500 dark:text-gray-400">
-          Log in to the official Discord app, keep it open (it can run next to Legcord/Vesktop), then press Play
-          again. Starting anyway is only useful for testing the dummy process.
+        <button
+          type="button"
+          class="btn btn-outline"
+          :disabled="isOpeningOfficialDiscord"
+          @click="openOfficialDiscord()"
+        >
+          {{ isOpeningOfficialDiscord ? 'Opening…' : 'Open official Discord' }}
+        </button>
+        <p class="text-[11px] text-zinc-400 dark:text-zinc-500">
+          Log in, keep it open, then press Play again. Starting anyway is only useful for testing the dummy.
         </p>
       </div>
     </AppDialog>
@@ -568,7 +496,6 @@ async function confirmRemoveSteam() {
     <AppDialog
       :open="Boolean(pendingDeleteManual)"
       title="Remove manual executable"
-      max-width="max-w-md"
       confirm-label="Remove"
       danger
       actions
@@ -576,14 +503,14 @@ async function confirmRemoveSteam() {
       @close="pendingDeleteManual = null"
       @confirm="confirmDeleteManual"
     >
-      <div class="space-y-2 leading-relaxed text-gray-600 dark:text-gray-300">
+      <div class="space-y-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
         <p>
-          Remove <span class="break-all font-mono">{{ pendingDeleteManual?.name }}</span>
+          Remove <span class="break-all font-mono text-zinc-900 dark:text-zinc-100">{{ pendingDeleteManual?.name }}</span>
           <template v-if="pendingDeleteManual?.label"> ({{ pendingDeleteManual.label }})</template>
-          from <span class="font-medium">{{ game?.name }}</span>?
+          from <span class="font-medium text-zinc-900 dark:text-zinc-100">{{ game?.name }}</span>?
         </p>
-        <p class="text-xs text-gray-500 dark:text-gray-400">
-          Only the saved configuration entry is removed. Dummy files already created in the game folder stay on disk.
+        <p class="text-[11px] text-zinc-400 dark:text-zinc-500">
+          Only the saved config entry is removed. Dummy files already on disk stay.
         </p>
       </div>
     </AppDialog>
@@ -591,7 +518,6 @@ async function confirmRemoveSteam() {
     <AppDialog
       :open="pendingRemoveSteam"
       title="Remove Steam dummy"
-      max-width="max-w-md"
       confirm-label="Remove from Steam"
       danger
       actions
@@ -599,32 +525,15 @@ async function confirmRemoveSteam() {
       @close="pendingRemoveSteam = false"
       @confirm="confirmRemoveSteam"
     >
-      <div class="space-y-2 leading-relaxed text-gray-600 dark:text-gray-300">
+      <div class="space-y-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
         <p>
-          This deletes the generated <span class="font-mono">appmanifest_*.acf</span> and the dummy runner this app
-          created for <span class="font-medium">{{ game?.name }}</span>.
+          Deletes the generated <span class="font-mono">appmanifest_*.acf</span> and dummy runner for
+          <span class="font-medium text-zinc-900 dark:text-zinc-100">{{ game?.name }}</span>.
         </p>
-        <p class="text-xs text-gray-500 dark:text-gray-400">
-          Real game files are never touched. If the folder contains anything else (for example a real game), it is
-          kept and reported as a warning.
+        <p class="text-[11px] text-zinc-400 dark:text-zinc-500">
+          Real game files are never touched. Any other files found in the folder are kept and reported as a warning.
         </p>
       </div>
     </AppDialog>
-  </div>
+  </section>
 </template>
-
-<style scoped>
-.fade-right {
-  -webkit-mask-image: linear-gradient(to right, black 85%, transparent 100%);
-  mask-image: linear-gradient(to right, black 85%, transparent 100%);
-}
-
-.scrollbar-none {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-
-.scrollbar-none::-webkit-scrollbar {
-  display: none;
-}
-</style>

@@ -24,10 +24,10 @@ const rpcKinds = [
 const isValidAppId = computed(() => /^\d{5,20}$/.test(rpcAppId.value.trim()));
 
 const logTypeClasses: Record<string, string> = {
-  info: 'text-blue-400',
-  error: 'text-red-400',
-  warning: 'text-yellow-400',
-  debug: 'text-green-400',
+  info: 'text-zinc-500 dark:text-zinc-400',
+  error: 'text-red-500 dark:text-red-400',
+  warning: 'text-amber-600 dark:text-amber-400',
+  debug: 'text-zinc-400 dark:text-zinc-500',
 };
 
 async function toggleRpc() {
@@ -47,121 +47,104 @@ async function toggleRpc() {
 </script>
 
 <template>
-  <div class="container mx-auto max-w-4xl space-y-5 p-4">
-    <div>
-      <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Playground</h1>
-      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-        Diagnostics: preview Discord Rich Presence with your own App ID and inspect app logs. Dummy launches and
-        quest completion happen on the Home tab.
-      </p>
+  <div class="mx-auto w-full max-w-3xl px-5 pb-24 pt-8">
+    <div class="flex items-baseline justify-between gap-3">
+      <h1 class="text-base font-medium tracking-tight">Playground</h1>
+      <span class="eyebrow">Diagnostics</span>
     </div>
 
-    <div class="space-y-3 rounded-lg bg-white p-4 shadow dark:bg-gray-800">
-      <div class="flex items-center justify-between gap-2">
-        <h2 class="text-sm font-semibold text-gray-800 dark:text-gray-100">Rich Presence test (does not count for quests)</h2>
+    <!-- Rich Presence -->
+    <section class="mt-5 border-t border-zinc-200 pt-5 dark:border-zinc-800">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="eyebrow">Rich Presence test</h2>
         <StatusBadge v-if="isConnected" tone="green" dot pulse>Connected</StatusBadge>
         <StatusBadge v-else-if="isConnecting" tone="amber" dot pulse>Connecting…</StatusBadge>
-        <StatusBadge v-else tone="gray">Disconnected</StatusBadge>
+        <StatusBadge v-else tone="gray" dot>Disconnected</StatusBadge>
       </div>
-      <p class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-        Sends a Rich Presence activity through Discord's local RPC. This is only a preview tool: it
-        <strong>never advances quests</strong> and requires a Discord client with RPC enabled. Use an App ID you own or
-        have permission to use.
+      <p class="mt-1 text-[11px] leading-relaxed text-zinc-400 dark:text-zinc-500">
+        Preview only — never advances quests. Requires a Discord client with RPC enabled.
       </p>
-      <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
-          Application ID
+
+      <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div>
+          <label for="rpc-app-id" class="label">Application ID</label>
           <input
+            id="rpc-app-id"
             v-model="rpcAppId"
             type="text"
             inputmode="numeric"
             placeholder="e.g. 1234567890123456789"
-            class="rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-sm text-gray-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
+            class="input font-mono"
           />
-        </label>
-        <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
-          Activity type
-          <select
-            v-model.number="rpcKind"
-            class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
-          >
+        </div>
+        <div>
+          <label for="rpc-kind" class="label">Activity type</label>
+          <select id="rpc-kind" v-model.number="rpcKind" class="input">
             <option v-for="kind in rpcKinds" :key="kind.value" :value="kind.value">{{ kind.label }}</option>
           </select>
-        </label>
-        <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
-          Details (optional)
-          <input
-            v-model="rpcDetails"
-            type="text"
-            maxlength="128"
-            placeholder="Shown on the first line"
-            class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
-          />
-        </label>
-        <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
-          State (optional)
-          <input
-            v-model="rpcState"
-            type="text"
-            maxlength="128"
-            placeholder="Shown on the second line"
-            class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
-          />
-        </label>
+        </div>
+        <div>
+          <label for="rpc-details" class="label">Details (optional)</label>
+          <input id="rpc-details" v-model="rpcDetails" type="text" maxlength="128" placeholder="First line" class="input" />
+        </div>
+        <div>
+          <label for="rpc-state" class="label">State (optional)</label>
+          <input id="rpc-state" v-model="rpcState" type="text" maxlength="128" placeholder="Second line" class="input" />
+        </div>
       </div>
-      <div class="flex flex-wrap items-center gap-3">
+
+      <div class="mt-3 flex flex-wrap items-center gap-2">
         <button
           type="button"
-          class="rounded-lg bg-blue-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-60"
+          class="btn"
+          :class="isConnected ? 'btn-outline' : 'btn-primary'"
           :disabled="isConnecting || (!isConnected && !isValidAppId)"
           @click="toggleRpc"
         >
-          {{ isConnected ? 'Disconnect RPC' : isConnecting ? 'Connecting…' : 'Connect Rich Presence' }}
+          {{ isConnected ? 'Disconnect' : isConnecting ? 'Connecting…' : 'Connect' }}
         </button>
-        <span v-if="!isConnected && !isValidAppId" class="text-xs text-gray-500 dark:text-gray-400">
-          Enter a numeric Application ID to connect.
+        <span v-if="!isConnected && !isValidAppId" class="text-[11px] text-zinc-400 dark:text-zinc-500">
+          Enter a numeric Application ID.
         </span>
       </div>
-    </div>
+    </section>
 
-    <div class="rounded-lg bg-white p-4 shadow dark:bg-gray-800">
-      <h2 class="mb-2 text-sm font-semibold text-gray-800 dark:text-gray-100">Running dummies</h2>
-      <p v-if="runningList.length === 0" class="text-sm text-gray-500 dark:text-gray-400">
-        No dummy processes are running.
+    <!-- Running dummies -->
+    <section class="mt-6 border-t border-zinc-200 pt-5 dark:border-zinc-800">
+      <h2 class="eyebrow">Running dummies</h2>
+      <p v-if="runningList.length === 0" class="mt-2 text-xs text-zinc-400 dark:text-zinc-500">
+        None
       </p>
-      <ul v-else class="space-y-1 text-sm text-gray-600 dark:text-gray-300">
-        <li v-for="process in runningList" :key="process.key" class="flex items-center gap-2">
-          <span class="inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-500"></span>
+      <ul v-else class="mt-2 space-y-1.5">
+        <li v-for="process in runningList" :key="process.key" class="flex items-center gap-2 text-xs">
+          <span class="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500"></span>
           <span class="font-medium">{{ process.gameName }}</span>
-          <span class="font-mono text-xs text-gray-500 dark:text-gray-400">
-            {{ process.executableName }} ({{ process.origin }}{{ process.pid ? `, PID ${process.pid}` : '' }})
+          <span class="truncate font-mono text-[11px] text-zinc-400 dark:text-zinc-500">
+            {{ process.executableName }} · {{ process.origin }}{{ process.pid ? ` · PID ${process.pid}` : '' }}
           </span>
         </li>
       </ul>
-    </div>
+    </section>
 
-    <div class="rounded-lg border border-gray-200 bg-white p-4 shadow dark:border-gray-700 dark:bg-gray-800">
-      <div class="mb-2 flex items-center justify-between">
-        <h2 class="text-lg font-semibold text-gray-800 dark:text-gray-100">Logs</h2>
-        <button
-          type="button"
-          class="rounded bg-gray-300 px-3 py-1 text-sm font-medium text-gray-800 transition-colors hover:bg-gray-400 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600"
-          @click="clearLogs"
-        >
-          Clear logs
-        </button>
+    <!-- Logs -->
+    <section class="mt-6 border-t border-zinc-200 pt-5 dark:border-zinc-800">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="eyebrow">Logs</h2>
+        <button type="button" class="btn btn-ghost" @click="clearLogs">Clear</button>
       </div>
 
-      <div class="max-h-80 overflow-y-auto rounded bg-gray-50 p-2 font-mono text-xs dark:bg-gray-900/60">
-        <div v-if="logs.length === 0" class="p-1 text-gray-500 dark:text-gray-400">No logs available.</div>
+      <div
+        class="mt-2 max-h-80 overflow-y-auto rounded-md border border-zinc-200 p-3 font-mono text-[11px] leading-relaxed dark:border-zinc-800"
+      >
+        <p v-if="logs.length === 0" class="text-zinc-400 dark:text-zinc-500">No logs.</p>
         <ul v-else class="space-y-0.5">
           <li v-for="(log, index) in logs" :key="index" class="break-words">
-            <span class="text-gray-400 dark:text-gray-500">[{{ new Date(log.timestamp).toLocaleTimeString() }}]</span>
-            <span :class="logTypeClasses[log.type] ?? 'text-gray-400'">[{{ log.type.toUpperCase() }}]</span>
-            <span class="ml-1 text-gray-700 dark:text-gray-200">{{ log.message }}</span>
+            <span class="text-zinc-400 dark:text-zinc-600">{{ new Date(log.timestamp).toLocaleTimeString() }}</span>
+            <span class="ml-1.5" :class="logTypeClasses[log.type] ?? 'text-zinc-400'">{{ log.type }}</span>
+            <span class="ml-2 text-zinc-600 dark:text-zinc-300">{{ log.message }}</span>
           </li>
         </ul>
       </div>
-    </div>
+    </section>
   </div>
 </template>

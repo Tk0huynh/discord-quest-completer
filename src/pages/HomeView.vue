@@ -10,7 +10,6 @@ import { useGameLibrary } from '@/composables/use-game-library';
 import { useUserConfig } from '@/composables/use-user-config';
 import { useRunningProcesses } from '@/composables/use-running-processes';
 import { useVirtualGamepad } from '@/composables/use-virtual-gamepad';
-import AppIcon from '@/components/AppIcon.vue';
 import GameActionsPanel from '@/components/GameActionsPanel.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import VideoQuestsPanel from '@/components/VideoQuestsPanel.vue';
@@ -33,9 +32,7 @@ const { gamepadStatus, refreshVirtualGamepadStatus, setVirtualGamepadEnabled } =
 // ---- Virtual gamepad toggle ----------------------------------------------
 const isUpdatingGamepad = ref(false);
 
-async function handleGamepadToggle(event: Event) {
-  const target = event.target as HTMLInputElement;
-  const enabled = target.checked;
+async function handleGamepadToggle(enabled: boolean) {
   if (isUpdatingGamepad.value) return;
   isUpdatingGamepad.value = true;
   try {
@@ -48,7 +45,6 @@ async function handleGamepadToggle(event: Event) {
     }
   } catch (error) {
     const message = errorMessage(error);
-    target.checked = !enabled;
     addLog('error', `Could not update virtual controller setting: ${message}`);
     pushToast('error', `Could not update virtual controller: ${message}`, 6500);
   } finally {
@@ -68,7 +64,6 @@ const isDropdownOpen = ref(false);
 const searchIdx = computed(() => createSearchIndex(gameDB.value));
 const outcome = computed(() => searchIndex(searchIdx.value, debouncedQuery.value, 12));
 const results = computed(() => outcome.value.results);
-const hasQuery = computed(() => debouncedQuery.value.trim().length > 0);
 
 onClickOutside(searchContainerRef, () => {
   isDropdownOpen.value = false;
@@ -133,6 +128,15 @@ function needsSetup(game: Game): boolean {
   return collectExecutables(game, config.value, currentPlatform).primary.length === 0;
 }
 
+function hasBadges(game: Game): boolean {
+  return (
+    runningGameIds.value.has(game.id) ||
+    hasSteam(game) ||
+    manualCount(game) > 0 ||
+    needsSetup(game)
+  );
+}
+
 async function handleRefresh() {
   await refreshGameList();
 }
@@ -179,247 +183,205 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="container mx-auto px-4 py-6">
-    <div class="mb-5">
-      <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Quest handler</h1>
-      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-        Pick a Discord-verified game, start its dummy executable, and keep it running with the
-        <strong>official Discord desktop app</strong> open while quest progress counts. Use the Playground tab to
-        watch logs.
-      </p>
-    </div>
-
-    <!-- Virtual gamepad (default on) -->
-    <div class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white px-4 py-3 shadow dark:bg-gray-800">
-      <div class="min-w-0">
-        <div class="flex flex-wrap items-center gap-2">
-          <h2 class="text-sm font-semibold text-gray-800 dark:text-gray-100">
-            Virtual Xbox 360 controller
-          </h2>
-          <StatusBadge v-if="!gamepadStatus.supported" tone="gray">Windows only</StatusBadge>
-          <StatusBadge v-else-if="gamepadStatus.active" tone="green" dot pulse>Active</StatusBadge>
-          <StatusBadge v-else-if="gamepadStatus.enabled" tone="indigo">On · idle</StatusBadge>
-          <StatusBadge v-else tone="gray">Off</StatusBadge>
-        </div>
-        <p class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-          Default ON: while a dummy is running on Windows, the app plugs in a virtual controller and taps A / moves the
-          left stick so games and quests receive controller input. Requires ViGEmBus.
-        </p>
-        <p v-if="gamepadStatus.error" class="mt-1 break-words text-xs text-amber-600 dark:text-amber-400">
-          {{ gamepadStatus.error }}
-        </p>
-      </div>
-      <label
-        class="inline-flex shrink-0 cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-200"
-        :class="{ 'cursor-not-allowed opacity-60': !gamepadStatus.supported || isUpdatingGamepad }"
+  <div class="mx-auto w-full max-w-3xl px-5 pb-24 pt-8">
+    <!-- Search -->
+    <div ref="searchContainerRef" class="relative">
+      <div
+        class="flex items-center gap-3 border-b border-zinc-300 pb-2 transition-colors focus-within:border-zinc-900 dark:border-zinc-700 dark:focus-within:border-zinc-300"
       >
         <input
-          type="checkbox"
-          class="h-4 w-4 accent-indigo-600"
-          :checked="gamepadStatus.enabled"
-          :disabled="isUpdatingGamepad || !gamepadStatus.supported"
-          @change="handleGamepadToggle"
+          ref="searchInputRef"
+          v-model="searchQuery"
+          type="text"
+          role="combobox"
+          aria-controls="game-search-results"
+          :aria-expanded="isDropdownOpen"
+          aria-autocomplete="list"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="Search games…"
+          class="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-zinc-400 dark:placeholder:text-zinc-600"
+          @focus="isDropdownOpen = true"
+          @input="isDropdownOpen = true"
+          @keydown.enter.prevent="results.length > 0 && addGame(results[0])"
         />
-        <span>{{ isUpdatingGamepad ? 'Saving…' : 'Enabled' }}</span>
-      </label>
-    </div>
-
-    <!-- Search bar -->
-    <div class="mb-5">
-      <div ref="searchContainerRef" class="relative">
-        <div class="relative">
-          <input
-            ref="searchInputRef"
-            v-model="searchQuery"
-            type="text"
-            role="combobox"
-            aria-controls="game-search-results"
-            :aria-expanded="isDropdownOpen"
-            aria-autocomplete="list"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="Search Discord verified games… (press / or Ctrl+K)"
-            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 pr-36 text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder:text-gray-400"
-            @focus="isDropdownOpen = true"
-            @input="isDropdownOpen = true"
-            @keydown.enter.prevent="results.length > 0 && addGame(results[0])"
-          />
-
-          <button
-            type="button"
-            class="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1.5 rounded-md bg-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-300 disabled:cursor-not-allowed disabled:opacity-70 dark:bg-gray-600 dark:text-white dark:hover:bg-gray-500"
-            :disabled="isLoading"
-            title="Fetch the newest game list from the Discord API (falls back to the GitHub mirror)"
-            @click="handleRefresh"
-          >
-            <span
-              v-if="isLoading"
-              class="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500"
-            ></span>
-            {{ isLoading ? 'Refreshing…' : 'Refresh list' }}
-          </button>
-        </div>
-
-        <!-- Results dropdown -->
-        <div
-          v-if="isDropdownOpen"
-          id="game-search-results"
-          role="listbox"
-          class="absolute z-50 mt-1 w-full overflow-hidden rounded-lg border border-gray-300 bg-white shadow-lg dark:border-gray-600 dark:bg-gray-800"
+        <button
+          type="button"
+          class="link shrink-0"
+          :disabled="isLoading"
+          title="Fetch the newest game list from the Discord API"
+          @click="handleRefresh"
         >
-          <div class="max-h-80 overflow-y-auto">
-            <div
-              v-if="!searchQuery.trim()"
-              class="p-3 text-sm leading-relaxed text-gray-500 dark:text-gray-400"
-            >
-              Search {{ gameCount.toLocaleString() }} games by name, alias, or executable.
-              <span class="whitespace-nowrap">
-                Press <kbd class="rounded border border-gray-300 px-1 text-[11px] dark:border-gray-600">/</kbd>
-                or <kbd class="rounded border border-gray-300 px-1 text-[11px] dark:border-gray-600">Ctrl</kbd>+<kbd class="rounded border border-gray-300 px-1 text-[11px] dark:border-gray-600">K</kbd>
-                to jump here.
-              </span>
-              <kbd class="rounded border border-gray-300 px-1 text-[11px] dark:border-gray-600">Enter</kbd> adds the top result.
-            </div>
+          {{ isLoading ? 'Refreshing…' : 'Refresh' }}
+        </button>
+      </div>
 
-            <template v-else-if="results.length > 0">
-              <button
-                v-for="game in results"
-                :key="game.id"
-                type="button"
-                role="option"
-                :aria-selected="isInList(game)"
-                class="flex w-full items-center justify-between gap-3 border-b border-gray-200 px-3 py-2.5 text-left transition-colors last:border-b-0 hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-700/70"
-                @click="addGame(game)"
+      <!-- Results -->
+      <div
+        v-if="isDropdownOpen"
+        id="game-search-results"
+        role="listbox"
+        class="absolute z-50 mt-2 w-full overflow-hidden rounded-md border border-zinc-200 bg-white shadow-lg dark:border-zinc-800 dark:bg-zinc-950"
+      >
+        <div class="max-h-80 overflow-y-auto">
+          <p
+            v-if="!searchQuery.trim()"
+            class="px-3 py-2.5 text-[11px] text-zinc-400 dark:text-zinc-500"
+          >
+            {{ gameCount.toLocaleString() }} games indexed · press
+            <kbd class="font-sans text-zinc-500 dark:text-zinc-400">/</kbd> or
+            <kbd class="font-sans text-zinc-500 dark:text-zinc-400">Ctrl K</kbd> to focus ·
+            <kbd class="font-sans text-zinc-500 dark:text-zinc-400">Enter</kbd> adds the first match
+          </p>
+
+          <template v-else-if="results.length > 0">
+            <button
+              v-for="game in results"
+              :key="game.id"
+              type="button"
+              role="option"
+              :aria-selected="isInList(game)"
+              class="flex w-full cursor-pointer items-center justify-between gap-3 border-b border-zinc-100 px-3 py-2 text-left transition-colors last:border-b-0 hover:bg-zinc-50 dark:border-zinc-800/80 dark:hover:bg-zinc-900"
+              @click="addGame(game)"
+            >
+              <div class="min-w-0">
+                <div class="truncate text-sm text-zinc-900 dark:text-zinc-100">{{ game.name }}</div>
+                <div class="mt-0.5 truncate text-[11px] text-zinc-400 dark:text-zinc-500">
+                  ID {{ game.id }} · {{ platformExeCount(game) }} {{ platformLabel(currentPlatform) }} exe
+                  <template v-if="platformExeCount(game) === 0"> (none)</template>
+                  <template v-if="game.aliases && game.aliases.length > 0">
+                    · {{ game.aliases.slice(0, 2).join(', ') }}
+                  </template>
+                </div>
+              </div>
+              <span
+                class="shrink-0 text-xs"
+                :class="
+                  isInList(game)
+                    ? 'text-zinc-400 dark:text-zinc-500'
+                    : 'font-medium text-zinc-900 dark:text-zinc-100'
+                "
               >
-                <div class="min-w-0">
-                  <div class="flex items-center gap-1.5">
-                    <span class="truncate font-medium text-gray-800 dark:text-white">{{ game.name }}</span>
-                    <AppIcon
-                      v-if="platformExeCount(game) > 0"
-                      name="verified"
-                      class="h-3.5 w-3.5 shrink-0 text-indigo-500 dark:text-indigo-400"
-                    />
-                    <StatusBadge v-else tone="amber">No {{ platformLabel(currentPlatform) }} exe</StatusBadge>
-                  </div>
-                  <div class="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">
-                    ID {{ game.id }} · {{ platformExeCount(game) }} {{ platformLabel(currentPlatform) }} exe ·
-                    {{ game.executables.length }} total
-                    <template v-if="game.aliases && game.aliases.length > 0">
-                      · aka {{ game.aliases.slice(0, 2).join(', ') }}
-                    </template>
-                  </div>
-                </div>
-                <span
-                  class="shrink-0 rounded-md px-2.5 py-1 text-xs font-medium"
-                  :class="
-                    isInList(game)
-                      ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
-                      : 'bg-indigo-600 text-white'
-                  "
-                >
-                  {{ isInList(game) ? 'Added ✓' : 'Add' }}
-                </span>
-              </button>
-            </template>
+                {{ isInList(game) ? 'Added' : 'Add' }}
+              </span>
+            </button>
+          </template>
 
-            <div v-else class="p-3 text-sm text-gray-500 dark:text-gray-400">
-              No games match “{{ debouncedQuery }}”. Try a shorter name, an alias, or an executable name.
-            </div>
-          </div>
-
-          <div
-            v-if="hasQuery && results.length > 0"
-            class="border-t border-gray-200 bg-gray-50 px-3 py-1.5 text-[11px] text-gray-500 dark:border-gray-700 dark:bg-gray-900/50 dark:text-gray-400"
-          >
-            Showing {{ results.length }} of {{ outcome.total.toLocaleString() }} matches
-            <template v-if="outcome.total > results.length"> — keep typing to narrow down</template>
-          </div>
+          <p v-else class="px-3 py-2.5 text-xs text-zinc-400 dark:text-zinc-500">
+            No games match “{{ debouncedQuery }}”.
+          </p>
         </div>
-      </div>
-
-      <!-- Game list status line -->
-      <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-        <span>
-          Source: <span class="font-medium text-gray-600 dark:text-gray-300">{{ sourceLabel }}</span>
-        </span>
-        <span>{{ gameCount.toLocaleString() }} games</span>
-        <span
-          v-if="isLoading"
-          class="inline-flex items-center gap-1 text-indigo-500 dark:text-indigo-400"
-        >
-          <span class="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500"></span>
-          Checking Discord API and mirror…
-        </span>
-        <span v-else-if="lastError" class="text-amber-600 dark:text-amber-400" :title="lastError">
-          Live refresh failed — keeping the current list
-        </span>
       </div>
     </div>
 
-    <!-- Two-column layout -->
-    <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
-      <!-- Selected games -->
-      <div class="self-start rounded-lg bg-white p-4 shadow dark:bg-gray-800">
-        <div class="mb-3 flex items-center justify-between gap-2">
-          <h2 class="text-lg font-bold text-gray-900 dark:text-white">Selected games</h2>
-          <span class="text-xs text-gray-500 dark:text-gray-400">
-            {{ selectedGames.length }} {{ selectedGames.length === 1 ? 'game' : 'games' }}
-          </span>
-        </div>
+    <!-- Game list status -->
+    <div
+      class="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-zinc-400 dark:text-zinc-500"
+    >
+      <span>{{ gameCount.toLocaleString() }} games · {{ sourceLabel }}</span>
+      <span v-if="isLoading">Refreshing…</span>
+      <span v-else-if="lastError" :title="lastError">Live refresh failed — using cached list</span>
+    </div>
 
-        <div
-          v-if="selectedGames.length === 0"
-          class="rounded-lg border border-dashed border-gray-300 py-10 text-center text-sm text-gray-500 dark:border-gray-600 dark:text-gray-400"
+    <!-- Virtual gamepad -->
+    <div
+      class="mt-6 flex flex-wrap items-center justify-between gap-3 border-y border-zinc-200 py-2.5 dark:border-zinc-800"
+    >
+      <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <span class="text-xs font-medium">Virtual Xbox 360 controller</span>
+        <StatusBadge v-if="!gamepadStatus.supported" tone="gray">Windows only</StatusBadge>
+        <StatusBadge v-else-if="gamepadStatus.active" tone="green" dot pulse>Active</StatusBadge>
+        <StatusBadge v-else-if="gamepadStatus.enabled" tone="gray" dot>On</StatusBadge>
+        <StatusBadge v-else tone="gray">Off</StatusBadge>
+        <span v-if="gamepadStatus.error" class="w-full text-[11px] text-amber-700 dark:text-amber-400/90">
+          {{ gamepadStatus.error }}
+        </span>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        :aria-checked="gamepadStatus.enabled"
+        :aria-label="gamepadStatus.enabled ? 'Disable virtual controller' : 'Enable virtual controller'"
+        :disabled="isUpdatingGamepad || !gamepadStatus.supported"
+        class="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-md text-[11px] text-zinc-500 outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-zinc-400/50 disabled:cursor-not-allowed disabled:opacity-40 dark:text-zinc-400"
+        @click="handleGamepadToggle(!gamepadStatus.enabled)"
+      >
+        <span
+          class="relative inline-block h-4 w-7 rounded-full transition-colors"
+          :class="gamepadStatus.enabled ? 'bg-zinc-900 dark:bg-zinc-100' : 'bg-zinc-200 dark:bg-zinc-800'"
         >
-          No games selected yet.<br />
-          Search above and add a game to get started.
-        </div>
+          <span
+            class="absolute left-0.5 top-0.5 h-3 w-3 rounded-full transition-transform"
+            :class="
+              gamepadStatus.enabled
+                ? 'translate-x-3 bg-white dark:bg-zinc-900'
+                : 'bg-white dark:bg-zinc-500'
+            "
+          ></span>
+        </span>
+        <span>{{ isUpdatingGamepad ? 'Saving…' : gamepadStatus.enabled ? 'Enabled' : 'Disabled' }}</span>
+      </button>
+    </div>
 
-        <ul v-else class="space-y-2">
-          <li v-for="game in selectedGames" :key="game.id">
-            <div
-              role="button"
-              tabindex="0"
-              class="cursor-pointer rounded-lg border p-3 transition-all duration-150 ease-in-out"
-              :class="
-                selectedId === game.id
-                  ? 'border-indigo-400 bg-indigo-50/50 ring-1 ring-indigo-400/40 dark:border-indigo-500/60 dark:bg-indigo-500/10'
-                  : 'border-gray-200 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-700/40'
-              "
-              @click="selectGame(game)"
-              @keydown.enter.prevent="selectGame(game)"
-              @keydown.space.prevent="selectGame(game)"
-            >
-              <div class="flex items-start justify-between gap-2">
-                <div class="min-w-0">
-                  <div class="flex items-center gap-1.5">
-                    <span class="truncate font-medium text-gray-800 dark:text-white">{{ game.name }}</span>
-                    <AppIcon name="verified" class="h-4 w-4 shrink-0 text-indigo-500 dark:text-indigo-400" />
-                  </div>
-                  <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
-                    <StatusBadge v-if="runningGameIds.has(game.id)" tone="green" dot pulse>Running</StatusBadge>
-                    <StatusBadge v-if="hasSteam(game)" tone="indigo">Steam</StatusBadge>
-                    <StatusBadge v-if="manualCount(game) > 0" tone="blue">Manual</StatusBadge>
-                    <StatusBadge v-if="needsSetup(game)" tone="amber">No executable</StatusBadge>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  class="shrink-0 rounded px-1.5 py-0.5 text-xs text-red-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-red-500/10"
-                  :disabled="runningGameIds.has(game.id)"
-                  :title="runningGameIds.has(game.id) ? 'Stop the game before removing it' : 'Remove from list'"
-                  @click.stop="removeGame(game)"
-                >
-                  Remove
-                </button>
+    <!-- Selected games -->
+    <section class="py-6">
+      <div class="mb-1 flex items-baseline justify-between gap-2">
+        <h2 class="eyebrow">Selected games</h2>
+        <span class="text-[11px] text-zinc-400 dark:text-zinc-500">{{ selectedGames.length }}</span>
+      </div>
+
+      <p v-if="selectedGames.length === 0" class="py-4 text-xs text-zinc-400 dark:text-zinc-500">
+        No games yet. Search above to add one.
+      </p>
+
+      <ul v-else class="-mx-3">
+        <li v-for="game in selectedGames" :key="game.id">
+          <div
+            role="button"
+            tabindex="0"
+            class="group flex cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-zinc-400/50"
+            :class="
+              selectedId === game.id
+                ? 'bg-zinc-100 dark:bg-zinc-900'
+                : 'hover:bg-zinc-50 dark:hover:bg-zinc-900/60'
+            "
+            @click="selectGame(game)"
+            @keydown.enter.prevent="selectGame(game)"
+            @keydown.space.prevent="selectGame(game)"
+          >
+            <div class="min-w-0">
+              <div
+                class="truncate text-sm"
+                :class="
+                  selectedId === game.id
+                    ? 'font-medium text-zinc-900 dark:text-zinc-100'
+                    : 'text-zinc-700 dark:text-zinc-300'
+                "
+              >
+                {{ game.name }}
+              </div>
+              <div v-if="hasBadges(game)" class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <StatusBadge v-if="runningGameIds.has(game.id)" tone="green" dot pulse>Running</StatusBadge>
+                <StatusBadge v-if="hasSteam(game)" tone="gray">Steam</StatusBadge>
+                <StatusBadge v-if="manualCount(game) > 0" tone="gray">Manual</StatusBadge>
+                <StatusBadge v-if="needsSetup(game)" tone="amber" dot>No executable</StatusBadge>
               </div>
             </div>
-          </li>
-        </ul>
-      </div>
+            <button
+              type="button"
+              class="shrink-0 cursor-pointer rounded px-1.5 py-0.5 text-[11px] text-zinc-400 transition-colors hover:text-red-500 disabled:cursor-not-allowed disabled:opacity-30 dark:text-zinc-500 dark:hover:text-red-400"
+              :disabled="runningGameIds.has(game.id)"
+              :title="runningGameIds.has(game.id) ? 'Stop the game before removing it' : 'Remove from list'"
+              @click.stop="removeGame(game)"
+            >
+              Remove
+            </button>
+          </div>
+        </li>
+      </ul>
+    </section>
 
-      <GameActionsPanel :game="selectedGame" />
-    </div>
+    <GameActionsPanel :game="selectedGame" />
 
     <VideoQuestsPanel />
   </div>

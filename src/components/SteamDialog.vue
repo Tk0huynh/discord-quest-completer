@@ -197,74 +197,54 @@ async function submit() {
 </script>
 
 <template>
-  <AppDialog :open="open" title="Steam setup (opt-in)" max-width="max-w-xl" @close="emit('close')">
-    <div v-if="existingEntry" class="space-y-3">
-      <p
-        class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200"
-      >
-        This game already has a Steam dummy (Steam AppID {{ existingEntry.steam_app_id }}, folder
+  <AppDialog :open="open" title="Steam setup" max-width="max-w-lg" @close="emit('close')">
+    <div v-if="existingEntry" class="space-y-3 text-xs leading-relaxed">
+      <p class="alert-warn">
+        This game already has a Steam dummy (AppID {{ existingEntry.steam_app_id }}, folder
         <span class="font-mono">{{ existingEntry.game_dir }}</span>). Remove it first to create a new one.
       </p>
-      <div class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:bg-gray-900/60 dark:text-gray-300">
-        <div><span class="font-medium">Manifest:</span> <span class="break-all font-mono">{{ existingEntry.acf_path }}</span></div>
-        <div class="mt-1"><span class="font-medium">Executable:</span> <span class="break-all font-mono">{{ existingEntry.executable_path }}</span></div>
+      <div class="space-y-1 break-all font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+        <div>{{ existingEntry.acf_path }}</div>
+        <div>{{ existingEntry.executable_path }}</div>
       </div>
     </div>
 
     <form v-else class="space-y-4" @submit.prevent="submit">
-      <div
-        class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200"
-      >
-        <p class="font-semibold">What Steam mode does</p>
-        <p class="mt-1">
-          Discord can detect games that are installed through Steam. This opt-in mode creates a dummy
-          <span class="font-mono">appmanifest_&lt;SteamAppID&gt;.acf</span> in your Steam library and copies the
-          dummy runner into <span class="font-mono">steamapps/common/&lt;folder&gt;</span>. Launch the dummy from
-          this app afterwards. Everything created is tracked and can be removed here.
-        </p>
-        <p class="mt-1">
-          Safety: existing manifests and game folders are never overwritten. If the real game is already
-          installed in that library, pick another folder/AppID or skip Steam mode.
-        </p>
-      </div>
+      <p class="text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+        Creates a dummy <span class="font-mono">appmanifest_&lt;SteamAppID&gt;.acf</span> and copies the dummy runner
+        into <span class="font-mono">steamapps/common/&lt;folder&gt;</span>. Existing manifests and game folders are
+        never overwritten. Everything created can be removed here.
+      </p>
 
-      <div v-if="game" class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-500 dark:bg-gray-900/60 dark:text-gray-400">
-        Game: <span class="font-medium text-gray-700 dark:text-gray-200">{{ game.name }}</span>
-        <span class="mx-1">·</span>
-        Discord App ID: <span class="font-mono">{{ game.id }}</span>
-      </div>
+      <p v-if="game" class="text-[11px] text-zinc-400 dark:text-zinc-500">
+        {{ game.name }} · <span class="font-mono">Discord App ID {{ game.id }}</span>
+      </p>
 
       <div>
         <div class="mb-1 flex items-center justify-between gap-2">
-          <label for="steam-library" class="text-sm font-medium text-gray-700 dark:text-gray-200">
-            Steam library (steamapps folder)
-          </label>
+          <label for="steam-library" class="label mb-0">Steam library (steamapps folder)</label>
           <button
             type="button"
-            class="rounded px-1.5 py-0.5 text-xs text-indigo-600 transition-colors hover:bg-indigo-50 disabled:opacity-50 dark:text-indigo-400 dark:hover:bg-indigo-500/10"
+            class="link"
             :disabled="librariesLoading"
             @click="refreshLibraries"
           >
-            {{ librariesLoading ? 'Detecting…' : 'Detect libraries' }}
+            {{ librariesLoading ? 'Detecting…' : 'Detect' }}
           </button>
         </div>
 
         <template v-if="libraries.length > 0 && !useManualPath">
-          <select
-            id="steam-library"
-            v-model="selectedLibrary"
-            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
-          >
+          <select id="steam-library" v-model="selectedLibrary" class="input">
             <option v-for="library in libraries" :key="library.steamapps_path" :value="library.steamapps_path">
               {{ library.steamapps_path }} ({{ library.source }})
             </option>
           </select>
           <button
             type="button"
-            class="mt-1 text-xs text-gray-500 underline-offset-2 hover:underline dark:text-gray-400"
+            class="link mt-1.5 inline-block"
             @click="enableManualPath"
           >
-            Enter a different steamapps path manually
+            Enter a path manually
           </button>
         </template>
 
@@ -276,34 +256,28 @@ async function submit() {
             autocomplete="off"
             spellcheck="false"
             placeholder="C:\Program Files (x86)\Steam\steamapps"
-            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+            class="input font-mono"
           />
-          <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-            <span>Folder must end with <span class="font-mono">steamapps</span> and already exist.</span>
-            <button
-              v-if="libraries.length > 0"
-              type="button"
-              class="text-indigo-600 underline-offset-2 hover:underline dark:text-indigo-400"
-              @click="useDetected"
-            >
+          <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-400 dark:text-zinc-500">
+            <span>Must end with <span class="font-mono">steamapps</span> and already exist.</span>
+            <button v-if="libraries.length > 0" type="button" class="link" @click="useDetected">
               Use detected library
             </button>
           </div>
         </template>
 
-        <p v-if="librariesError" class="mt-1 text-xs text-amber-600 dark:text-amber-400">
-          Auto-detection failed: {{ librariesError }}
-        </p>
-        <p v-else-if="!librariesLoading && libraries.length === 0 && !librariesError" class="mt-1 text-xs text-amber-600 dark:text-amber-400">
-          No Steam library was detected automatically. Enter the path to your <span class="font-mono">steamapps</span> folder manually.
+        <p v-if="librariesError" class="alert-warn mt-1.5">Auto-detection failed: {{ librariesError }}</p>
+        <p
+          v-else-if="!librariesLoading && libraries.length === 0 && !librariesError"
+          class="alert-warn mt-1.5"
+        >
+          No Steam library detected. Enter the <span class="font-mono">steamapps</span> path manually.
         </p>
       </div>
 
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
-          <label for="steam-app-id" class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">
-            Steam AppID
-          </label>
+          <label for="steam-app-id" class="label">Steam AppID</label>
           <input
             id="steam-app-id"
             v-model="steamAppId"
@@ -311,17 +285,15 @@ async function submit() {
             inputmode="numeric"
             autocomplete="off"
             placeholder="e.g. 1234560"
-            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+            class="input font-mono"
           />
-          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            Found in the Steam store URL: <span class="font-mono">store.steampowered.com/app/&lt;AppID&gt;</span>
+          <p class="mt-1.5 text-[11px] text-zinc-400 dark:text-zinc-500">
+            From <span class="font-mono">store.steampowered.com/app/&lt;AppID&gt;</span>
           </p>
         </div>
 
         <div>
-          <label for="steam-install-dir" class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">
-            Install folder
-          </label>
+          <label for="steam-install-dir" class="label">Install folder</label>
           <input
             id="steam-install-dir"
             v-model="installDir"
@@ -329,18 +301,16 @@ async function submit() {
             autocomplete="off"
             spellcheck="false"
             placeholder="Game folder name"
-            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+            class="input font-mono"
           />
-          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            Must match the folder name Steam would use (<span class="font-mono">steamapps/common/&lt;folder&gt;</span>).
+          <p class="mt-1.5 text-[11px] text-zinc-400 dark:text-zinc-500">
+            Folder name under <span class="font-mono">steamapps/common/</span>
           </p>
         </div>
       </div>
 
       <div>
-        <label for="steam-exe-name" class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">
-          Executable name or relative path
-        </label>
+        <label for="steam-exe-name" class="label">Executable name or relative path</label>
         <input
           id="steam-exe-name"
           v-model="exeName"
@@ -348,51 +318,38 @@ async function submit() {
           autocomplete="off"
           spellcheck="false"
           placeholder="Game.exe or Binaries/Win64/Game.exe"
-          class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+          class="input font-mono"
         />
-        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-          Relative to the install folder. Must match the executable name Discord expects for this game.
+        <p class="mt-1.5 text-[11px] text-zinc-400 dark:text-zinc-500">
+          Relative to the install folder. Must match the executable name Discord expects.
         </p>
       </div>
 
-      <div class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-xs dark:border-gray-700 dark:bg-gray-900/60">
-        <p class="mb-1 font-semibold text-gray-700 dark:text-gray-200">Files that will be created</p>
-        <div class="space-y-1 text-gray-600 dark:text-gray-300">
-          <div class="break-all"><span class="text-gray-400">Manifest:</span> <span class="font-mono">{{ previewAcfPath }}</span></div>
-          <div class="break-all"><span class="text-gray-400">Game folder:</span> <span class="font-mono">{{ previewGameDir }}</span></div>
-          <div class="break-all"><span class="text-gray-400">Executable:</span> <span class="font-mono">{{ previewExePath }}</span></div>
-        </div>
+      <div class="space-y-1 rounded-md border border-zinc-200 px-3 py-2 font-mono text-[11px] text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+        <p class="font-sans text-[10px] font-medium uppercase tracking-[0.12em] text-zinc-400 dark:text-zinc-500">
+          Files that will be created
+        </p>
+        <div class="break-all">{{ previewAcfPath }}</div>
+        <div class="break-all">{{ previewGameDir }}</div>
+        <div class="break-all">{{ previewExePath }}</div>
       </div>
 
-      <label class="flex cursor-pointer items-start gap-2.5 text-sm text-gray-700 dark:text-gray-200">
-        <input v-model="confirmed" type="checkbox" class="mt-0.5 h-4 w-4 rounded border-gray-300 accent-indigo-600" />
-        <span>
-          I understand these files are written into my Steam library, and I want to create the dummy for this game.
-        </span>
+      <label class="flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">
+        <input v-model="confirmed" type="checkbox" class="mt-0.5 h-3.5 w-3.5 accent-zinc-900 dark:accent-zinc-100" />
+        <span>I understand these files are written into my Steam library and want to create the dummy for this game.</span>
       </label>
 
-      <p
-        v-if="error"
-        class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-300"
-        role="alert"
-      >
-        {{ error }}
-      </p>
+      <p v-if="error" class="alert-error" role="alert">{{ error }}</p>
     </form>
 
     <template #footer>
-      <button
-        type="button"
-        class="rounded-lg border border-gray-300 px-4 py-2 text-gray-600 transition-colors hover:bg-gray-100 disabled:opacity-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
-        :disabled="busy"
-        @click="emit('close')"
-      >
+      <button type="button" class="btn btn-ghost" :disabled="busy" @click="emit('close')">
         {{ existingEntry ? 'Close' : 'Cancel' }}
       </button>
       <button
         v-if="!existingEntry"
         type="button"
-        class="rounded-lg bg-indigo-600 px-4 py-2 font-medium text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+        class="btn btn-primary"
         :disabled="!canCreate"
         :title="!confirmed ? 'Tick the confirmation checkbox first' : undefined"
         @click="submit"
